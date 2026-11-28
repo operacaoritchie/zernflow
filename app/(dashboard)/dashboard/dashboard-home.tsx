@@ -1,12 +1,12 @@
 import Link from "next/link";
 import {
-  AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronRight, Clock, MessageSquare, Minus, Percent, Phone, Plug, Radio,
-  Target, Users,
+  AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronRight, Clock, ExternalLink, MessageSquare, Minus, Percent, Phone, Plug,
+  Radio, Target, Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getFormatter, getT } from "@/lib/i18n/server";
 import type { Formatter, Translator } from "@/lib/i18n/translator";
-import { DASH_PERIODS, deltaTone, timeLeft, type Delta } from "@/lib/dashboard/metrics";
+import { DASH_PERIODS, deltaTone, labelStep, timeLeft, type DayPoint, type Delta } from "@/lib/dashboard/metrics";
 import type { DashboardData, FlowFunnel, WaitingItem } from "@/lib/dashboard/load";
 import { conversationHref } from "@/lib/inbox-link";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
@@ -131,6 +131,94 @@ function FunnelCard({ f, t, format }: { f: FlowFunnel; t: Translator; format: Fo
   );
 }
 
+const dayLabel = (day: string) => `${day.slice(8)}/${day.slice(5, 7)}`;
+
+/** One row of bars with its own scale: the value sits on top of each bar and every day keeps its place on the baseline. */
+function Bars({ values, max, barClass, showZero, className }: {
+  values: number[]; max: number; barClass: string; showZero: boolean; className?: string;
+}) {
+  return (
+    <div className={cn("flex items-end gap-1 border-b border-border", className)}>
+      {values.map((v, i) => (
+        <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end">
+          {(v > 0 || showZero) && (
+            <span className={cn("mb-0.5 text-[11px] leading-none tabular-nums", v > 0 ? "font-semibold" : "text-muted-foreground")}>{v}</span>
+          )}
+          <div
+            className={cn("w-full max-w-12 rounded-t-sm", barClass)}
+            style={{ height: `calc((100% - 1rem) * ${v / max})`, minHeight: v > 0 ? 3 : 0 }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Leads are the main series; new people get a smaller chart with their own
+ * scale, so a handful of leads is not flattened by dozens of people. The
+ * numbers are also available as a table, which works by touch and keyboard.
+ */
+function TrendChart({ points, t }: { points: DayPoint[]; t: Translator }) {
+  const maxLeads = Math.max(1, ...points.map((p) => p.leads));
+  const maxPeople = Math.max(1, ...points.map((p) => p.people));
+  const step = labelStep(points.length);
+  const everyDay = step === 1;
+  const totals = { leads: points.reduce((n, p) => n + p.leads, 0), people: points.reduce((n, p) => n + p.people, 0) };
+  return (
+    <div className={cn(card, "flex h-full min-h-72 flex-col p-5")}>
+      <div role="img" aria-label={t("trend.aria", { ...totals, days: points.length })} className="flex flex-1 flex-col">
+        <div className="flex items-baseline justify-between text-xs">
+          <span className="inline-flex items-center gap-1.5 font-medium"><span className="h-2.5 w-2.5 rounded-sm bg-primary" />{t("trend.leads")}</span>
+          <span className="text-muted-foreground">{t("trend.max", { count: maxLeads })}</span>
+        </div>
+        <Bars values={points.map((p) => p.leads)} max={maxLeads} barClass="bg-primary" showZero={everyDay} className="mt-2 min-h-28 flex-1" />
+
+        <div className="mt-4 flex items-baseline justify-between text-xs">
+          <span className="inline-flex items-center gap-1.5 text-muted-foreground"><span className="h-2.5 w-2.5 rounded-sm bg-muted-foreground/50" />{t("trend.people")}</span>
+          <span className="text-muted-foreground">{t("trend.max", { count: maxPeople })}</span>
+        </div>
+        <Bars values={points.map((p) => p.people)} max={maxPeople} barClass="bg-muted-foreground/50" showZero={everyDay} className="mt-2 h-16" />
+
+        <div className="mt-1.5 flex gap-1 text-[11px] text-muted-foreground">
+          {points.map((p, i) => (
+            <span key={p.day} className="min-w-0 flex-1 text-center tabular-nums">
+              {(points.length - 1 - i) % step === 0 ? dayLabel(p.day) : ""}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <details className="group mt-3 border-t border-border pt-2">
+        <summary className={cn("flex cursor-pointer list-none items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden", focusRing)}>
+          <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" aria-hidden />
+          {t("trend.table")}
+        </summary>
+        <div className={cn("mt-2 max-h-48 overflow-auto rounded", focusRing)} tabIndex={0}>
+          <table className="w-full text-xs tabular-nums">
+            <thead>
+              <tr className="text-left text-muted-foreground">
+                <th scope="col" className="py-1 font-medium">{t("trend.colDay")}</th>
+                <th scope="col" className="py-1 text-right font-medium">{t("trend.leads")}</th>
+                <th scope="col" className="py-1 text-right font-medium">{t("trend.people")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {[...points].reverse().map((p) => (
+                <tr key={p.day}>
+                  <th scope="row" className="py-1 text-left font-normal">{dayLabel(p.day)}</th>
+                  <td className="py-1 text-right">{p.leads}</td>
+                  <td className="py-1 text-right">{p.people}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  );
+}
+
 function HealthItem({ icon: Icon, severity, text, detail, children }: {
   icon: React.ComponentType<{ className?: string }>; severity: keyof typeof tone; text: string; detail?: string; children?: React.ReactNode;
 }) {
@@ -158,7 +246,6 @@ export async function DashboardHome({ data }: { data: DashboardData }) {
   const format = await getFormatter();
   const { results: r, act, health: h } = data;
   const now = new Date(data.to);
-  const maxBar = Math.max(1, ...data.trend.map((p) => Math.max(p.leads, p.people)));
   const showFlow = act.flowCount > 1;
   const oneFunnel = data.funnels.length === 1;
   const hasHealthIssue =
@@ -173,22 +260,35 @@ export async function DashboardHome({ data }: { data: DashboardData }) {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                <th scope="col" className="px-4 py-2.5 font-medium">{t("origin.colSource")}</th>
+                <th scope="col" className="w-full px-4 py-2.5 font-medium">{t("origin.colSource")}</th>
                 <th scope="col" className="w-px whitespace-nowrap px-3 py-2.5 text-right font-medium">{t("origin.colComments")}</th>
                 <th scope="col" className="w-px whitespace-nowrap px-3 py-2.5 text-right font-medium">{t("origin.colDms")}</th>
-                <th scope="col" className="w-px whitespace-nowrap px-4 py-2.5 text-right font-medium">{t("origin.colLeads")}</th>
+                <th scope="col" className="w-px whitespace-nowrap px-3 py-2.5 text-right font-medium">{t("origin.colLeads")}</th>
+                <th scope="col" className="w-px whitespace-nowrap px-4 py-2.5 text-right font-medium">{t("origin.colRate")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border tabular-nums">
               {data.origins.map((o) => (
                 <tr key={o.postId}>
-                  <th scope="row" className="px-4 py-2.5 text-left font-medium">
-                    {o.isLive ? t("origin.live") : t("origin.post")}
-                    <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">…{o.postId.slice(-6)}</span>
+                  <th scope="row" className="max-w-0 px-4 py-2.5 text-left font-normal">
+                    <span className="block truncate font-medium" title={o.caption ?? undefined}>
+                      {o.caption ?? `${o.isLive ? t("origin.live") : t("origin.post")} …${o.postId.slice(-6)}`}
+                    </span>
+                    <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                      {o.caption && <span>{o.isLive ? t("origin.live") : t("origin.post")}</span>}
+                      {o.permalink && (
+                        <a href={o.permalink} target="_blank" rel="noopener noreferrer" aria-label={t("origin.openPostAria")}
+                          className={cn("inline-flex items-center gap-1 rounded font-medium text-primary hover:underline", focusRing)}>
+                          {t("origin.openPost")}
+                          <ExternalLink className="h-3 w-3" aria-hidden />
+                        </a>
+                      )}
+                    </span>
                   </th>
                   <td className="px-3 py-2.5 text-right">{o.comments}</td>
                   <td className="px-3 py-2.5 text-right">{o.dms}</td>
-                  <td className="px-4 py-2.5 text-right font-semibold">{o.leads}</td>
+                  <td className="px-3 py-2.5 text-right font-semibold">{o.leads}</td>
+                  <td className="px-4 py-2.5 text-right text-muted-foreground">{o.leadPct === null ? "—" : `${o.leadPct}%`}</td>
                 </tr>
               ))}
             </tbody>
@@ -238,7 +338,7 @@ export async function DashboardHome({ data }: { data: DashboardData }) {
         {/* ── Result: one number leads, the other two support it ── */}
         <Section id="sec-result" title={t("sections.result")}>
           <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr_1fr]">
-            <div className={cn(card, "p-5")}>
+            <Link href={`/dashboard/contacts?lead=${data.period}`} className={cn(card, "group block p-5 transition-colors hover:border-primary/60", focusRing)}>
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Target className="h-4 w-4" aria-hidden />
                 {t("results.leads")}
@@ -246,7 +346,11 @@ export async function DashboardHome({ data }: { data: DashboardData }) {
               <p className="mt-1 text-5xl font-bold tabular-nums tracking-tight">{format.number(r.leads.value)}</p>
               <p className="mt-1 text-xs text-muted-foreground">{t("results.leadsHint")}</p>
               <DeltaLine d={r.leads.delta} previous={r.leads.previous} t={t} />
-            </div>
+              <p className="mt-3 inline-flex items-center gap-0.5 text-sm font-medium text-primary group-hover:underline">
+                {t("results.openLeads")}
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+              </p>
+            </Link>
             <div className={cn(card, "p-5")}>
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Percent className="h-4 w-4" aria-hidden />
@@ -271,6 +375,7 @@ export async function DashboardHome({ data }: { data: DashboardData }) {
               {r.people.importedIgnored > 0 && (
                 <p className="mt-1 text-xs text-muted-foreground">{t("results.imported", { count: r.people.importedIgnored })}</p>
               )}
+              <p className="mt-2"><ActionLink href="/dashboard/contacts">{t("results.openPeople")}</ActionLink></p>
             </div>
           </div>
         </Section>
@@ -420,28 +525,7 @@ export async function DashboardHome({ data }: { data: DashboardData }) {
         {/* ── Trend and latest leads: same height ── */}
         <div className="grid gap-8 lg:grid-cols-5">
           <Section id="sec-trend" title={t("sections.trend")} hint={t("trend.hint")} className="lg:col-span-3">
-            <div className={cn(card, "flex h-full min-h-56 flex-col p-5")}>
-              <div className="mb-3 flex gap-4 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-primary" />{t("trend.leads")}</span>
-                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-muted-foreground/40" />{t("trend.people")}</span>
-              </div>
-              <div className="flex min-h-32 flex-1 items-end gap-1 border-b border-border" role="img" aria-label={t("trend.aria", {
-                leads: data.trend.reduce((n, p) => n + p.leads, 0), people: data.trend.reduce((n, p) => n + p.people, 0), days: data.trend.length,
-              })}>
-                {data.trend.map((p) => (
-                  <div key={p.day} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${p.day.slice(8)}/${p.day.slice(5, 7)} · ${t("trend.leads")}: ${p.leads} · ${t("trend.people")}: ${p.people}`}>
-                    <div className="flex h-full items-end justify-center gap-px">
-                      <div className="w-1/2 rounded-t-sm bg-primary" style={{ height: `${(p.leads / maxBar) * 100}%`, minHeight: p.leads ? 2 : 0 }} />
-                      <div className="w-1/2 rounded-t-sm bg-muted-foreground/40" style={{ height: `${(p.people / maxBar) * 100}%`, minHeight: p.people ? 2 : 0 }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-2 flex justify-between text-[11px] text-muted-foreground">
-                <span>{data.trend[0] ? `${data.trend[0].day.slice(8)}/${data.trend[0].day.slice(5, 7)}` : ""}</span>
-                <span>{data.trend.length ? `${data.trend[data.trend.length - 1].day.slice(8)}/${data.trend[data.trend.length - 1].day.slice(5, 7)}` : ""}</span>
-              </div>
-            </div>
+            <TrendChart points={data.trend} t={t} />
           </Section>
 
           <Section id="sec-leads" title={t("sections.leads")} hint={t("results.leadsHint")} className="lg:col-span-2">
@@ -472,7 +556,7 @@ export async function DashboardHome({ data }: { data: DashboardData }) {
                 </ul>
               )}
               <div className="border-t border-border px-4 py-2.5">
-                <ActionLink href="/dashboard/contacts">{t("leads.seeAll")}</ActionLink>
+                <ActionLink href="/dashboard/contacts?lead=all">{t("leads.seeAll")}</ActionLink>
               </div>
             </div>
           </Section>

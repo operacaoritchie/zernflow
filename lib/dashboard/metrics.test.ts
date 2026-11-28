@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  between, buildFunnel, dailySeries, dayKey, delta, deltaTone, groupOrigins, isRealNewContact, latestLeads, leadTimes,
+  between, buildFunnel, dailySeries, dayKey, delta, deltaTone, groupOrigins, isRealNewContact, labelStep, latestLeads, leadIdsIn, leadTimes,
+  originMetadata, parseLeadFilter,
   orderedFieldSlugs, parsePeriod, percent, periodWindow, prioritizeWaiting, timeLeft, windowStats,
 } from "./metrics";
 
@@ -96,7 +97,7 @@ describe("funnel", () => {
 });
 
 describe("origins", () => {
-  it("groups comments by post and counts each lead once", () => {
+  it("groups comments by post, counts each lead once and says what share became a lead", () => {
     const rows = groupOrigins(
       [
         { contact_id: "a", metadata: { postId: "p1", isLive: true, dmSent: true } },
@@ -108,9 +109,57 @@ describe("origins", () => {
       new Set(["a", "c"])
     );
     expect(rows).toEqual([
-      { postId: "p1", isLive: true, comments: 3, dms: 2, leads: 1 },
-      { postId: "p2", isLive: false, comments: 1, dms: 1, leads: 1 },
+      { postId: "p1", isLive: true, comments: 3, dms: 2, leads: 1, people: 2, leadPct: 50, caption: null, permalink: null },
+      { postId: "p2", isLive: false, comments: 1, dms: 1, leads: 1, people: 1, leadPct: 100, caption: null, permalink: null },
     ]);
+  });
+  it("names the post with the caption and link saved with the newer events", () => {
+    const rows = groupOrigins(
+      [
+        { contact_id: "a", metadata: { postId: "p1" } }, // event from before captions were saved
+        { contact_id: "b", metadata: { postId: "p1", caption: "Curso de harmonização", permalink: "https://www.instagram.com/p/abc/" } },
+      ],
+      new Set()
+    );
+    expect(rows[0].caption).toBe("Curso de harmonização");
+    expect(rows[0].permalink).toBe("https://www.instagram.com/p/abc/");
+    expect(rows[0].leadPct).toBe(0);
+  });
+  it("keeps only a short caption and a real web link from what the webhook sends", () => {
+    expect(originMetadata({ content: "  Vagas abertas!\n\nComente CURSO  ", permalink: "https://www.instagram.com/p/abc/" }))
+      .toEqual({ caption: "Vagas abertas! Comente CURSO", permalink: "https://www.instagram.com/p/abc/" });
+    const long = originMetadata({ content: "x".repeat(200), permalink: null });
+    expect(long.caption!.length).toBe(80);
+    expect(long.caption!.endsWith("…")).toBe(true);
+    expect("permalink" in long).toBe(false);
+    expect(originMetadata({ content: null, permalink: "javascript:alert(1)" })).toEqual({});
+    expect(originMetadata(undefined)).toEqual({});
+  });
+});
+
+describe("trend labels", () => {
+  it("labels every day in a week and every few days in longer ranges", () => {
+    expect(labelStep(7)).toBe(1);
+    expect(labelStep(1)).toBe(1);
+    expect(labelStep(30)).toBe(5);
+    expect(labelStep(14)).toBe(2);
+  });
+});
+
+describe("lead filter of the contacts list", () => {
+  it("accepts all leads or one of the panel periods", () => {
+    expect(parseLeadFilter("all")).toBe("all");
+    expect(parseLeadFilter("7d")).toBe("7d");
+    expect(parseLeadFilter(["today"])).toBe("today");
+    expect(parseLeadFilter("x")).toBeNull();
+    expect(parseLeadFilter(undefined)).toBeNull();
+  });
+  it("lists who became a lead in the period, newest first, with the same window as the panel", () => {
+    const leadAt = new Map([["old", "2026-11-18T10:05:00Z"], ["a", "2026-11-28T10:06:00Z"], ["b", "2026-11-27T09:00:00Z"], ["edge", "2026-11-22T02:59:00Z"]]);
+    expect(leadIdsIn(leadAt, "7d", NOW)).toEqual({ ids: ["a", "b"], total: 2 });
+    expect(leadIdsIn(leadAt, "today", NOW)).toEqual({ ids: ["a"], total: 1 });
+    expect(leadIdsIn(leadAt, "all", NOW)).toEqual({ ids: ["a", "b", "edge", "old"], total: 4 });
+    expect(leadIdsIn(leadAt, "all", NOW, 2)).toEqual({ ids: ["a", "b"], total: 4 });
   });
 });
 

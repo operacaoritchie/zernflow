@@ -750,6 +750,14 @@
       "page": "Página {page} de {pages}",
       "previous": "Anterior",
       "next": "Próxima"
+    },
+    "leadFilter": {
+      "all": "Leads (deixaram o telefone)",
+      "today": "Leads de hoje",
+      "d7": "Leads dos últimos 7 dias",
+      "d30": "Leads dos últimos 30 dias",
+      "clear": "Remover o filtro de leads",
+      "truncated": "Mostrando os mais recentes; {count} mais antigos ficaram de fora."
     }
   },
   "errors": {
@@ -904,7 +912,9 @@
       "conversionPrev": "Período anterior: {rate}%",
       "people": "Pessoas que entraram",
       "peopleHint": "Contatos novos que realmente escreveram",
-      "imported": "{count} contatos importados não entram na conta"
+      "imported": "{count} contatos importados não entram na conta",
+      "openLeads": "Ver os leads do período",
+      "openPeople": "Ver os contatos"
     },
     "delta": {
       "up": "{pct}% a mais que o período anterior ({previous})",
@@ -955,7 +965,11 @@
       "colLeads": "Leads",
       "live": "Live",
       "post": "Post",
-      "empty": "Nenhum comentário disparou um fluxo no período."
+      "empty": "Nenhum comentário disparou um fluxo no período.",
+      "colRate": "% virou lead",
+      "openPost": "Abrir post",
+      "openPostAria": "Abrir o post no Instagram (nova aba)",
+      "noCaption": "sem legenda"
     },
     "health": {
       "ok": "Tudo certo: sem falhas no período.",
@@ -995,11 +1009,14 @@
       "hint": "Leads e pessoas novas por dia",
       "leads": "Leads",
       "people": "Pessoas novas",
-      "aria": "{leads} leads e {people} pessoas novas nos últimos {days} dias"
+      "aria": "{leads} leads e {people} pessoas novas nos últimos {days} dias",
+      "max": "máx. {count}",
+      "table": "Ver os números por dia",
+      "colDay": "Dia"
     },
     "leads": {
       "empty": "Nenhum lead ainda.",
-      "seeAll": "Ver todos os contatos",
+      "seeAll": "Ver todos os leads",
       "open": "Abrir o contato de {name}"
     }
   },

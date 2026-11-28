@@ -16,6 +16,8 @@ import {
   ChevronRight,
   Download,
   Loader2,
+  Phone,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ExportDialog } from "@/components/contacts/export-dialog";
@@ -27,6 +29,9 @@ import {
 import type { Database } from "@/lib/types/database";
 import { useT, useFormatter } from "@/lib/i18n/provider";
 import type { Formatter, Translator } from "@/lib/i18n/translator";
+import type { LeadFilter } from "@/lib/dashboard/metrics";
+
+const LEAD_LABEL: Record<LeadFilter, string> = { all: "all", today: "today", "7d": "d7", "30d": "d30" };
 
 type Tag = Database["public"]["Tables"]["tags"]["Row"];
 type ContactWithTags = Database["public"]["Tables"]["contacts"]["Row"] & {
@@ -60,6 +65,8 @@ export function ContactsView({
   totalCount,
   initialSearch,
   selectedTagId,
+  leadFilter = null,
+  leadsHidden = 0,
 }: {
   contacts: ContactWithTags[];
   tags: Tag[];
@@ -71,6 +78,10 @@ export function ContactsView({
   totalCount: number;
   initialSearch: string;
   selectedTagId: string | null;
+  /** Only people who left a phone: all of them, or those of one Início period. */
+  leadFilter?: LeadFilter | null;
+  /** Leads beyond the most recent ones the filter can list. */
+  leadsHidden?: number;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -90,13 +101,15 @@ export function ContactsView({
   const firstRow = filteredCount === 0 ? 0 : (page - 1) * pageSize + 1;
   const lastRow = Math.min(page * pageSize, filteredCount);
 
-  function navigate(next: { page?: number; q?: string; tag?: string | null }) {
+  function navigate(next: { page?: number; q?: string; tag?: string | null; lead?: LeadFilter | null }) {
     const params = new URLSearchParams();
     const q = next.q ?? search;
     const tag = next.tag === undefined ? selectedTagId : next.tag;
+    const lead = next.lead === undefined ? leadFilter : next.lead;
     const p = next.page ?? 1;
     if (q.trim()) params.set("q", q.trim());
     if (tag) params.set("tag", tag);
+    if (lead) params.set("lead", lead);
     if (p > 1) params.set("page", String(p));
     const qs = params.toString();
     startTransition(() => {
@@ -184,6 +197,27 @@ export function ContactsView({
             />
           </div>
         )}
+
+        {/* Lead filter: people who left a phone (same rule as the Início panel) */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={leadFilter !== null}
+            onClick={() => navigate({ lead: leadFilter ? null : "all", page: 1 })}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+              leadFilter ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-accent"
+            )}
+          >
+            <Phone className="h-3 w-3" aria-hidden />
+            {t(`leadFilter.${LEAD_LABEL[leadFilter ?? "all"]}`)}
+            {leadFilter && <X className="h-3 w-3" aria-hidden />}
+            {leadFilter && <span className="sr-only">{t("leadFilter.clear")}</span>}
+          </button>
+          {leadFilter && leadsHidden > 0 && (
+            <span className="text-xs text-muted-foreground">{t("leadFilter.truncated", { count: leadsHidden })}</span>
+          )}
+        </div>
 
         {/* Tag pills */}
         {tags.length > 0 && (

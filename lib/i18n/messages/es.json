@@ -750,6 +750,14 @@
       "page": "Página {page} de {pages}",
       "previous": "Anterior",
       "next": "Siguiente"
+    },
+    "leadFilter": {
+      "all": "Leads (dejaron el teléfono)",
+      "today": "Leads de hoy",
+      "d7": "Leads de los últimos 7 días",
+      "d30": "Leads de los últimos 30 días",
+      "clear": "Quitar el filtro de leads",
+      "truncated": "Mostrando los más recientes; {count} más antiguos quedaron fuera."
     }
   },
   "errors": {
@@ -904,7 +912,9 @@
       "conversionPrev": "Período anterior: {rate}%",
       "people": "Personas que entraron",
       "peopleHint": "Contactos nuevos que realmente escribieron",
-      "imported": "{count} contactos importados no cuentan"
+      "imported": "{count} contactos importados no cuentan",
+      "openLeads": "Ver los leads del período",
+      "openPeople": "Ver los contactos"
     },
     "delta": {
       "up": "{pct}% más que el período anterior ({previous})",
@@ -955,7 +965,11 @@
       "colLeads": "Leads",
       "live": "Live",
       "post": "Post",
-      "empty": "Ningún comentario activó un flujo en el período."
+      "empty": "Ningún comentario activó un flujo en el período.",
+      "colRate": "% se volvió lead",
+      "openPost": "Abrir publicación",
+      "openPostAria": "Abrir la publicación en Instagram (nueva pestaña)",
+      "noCaption": "sin texto"
     },
     "health": {
       "ok": "Todo bien: sin fallas en el período.",
@@ -995,11 +1009,14 @@
       "hint": "Leads y personas nuevas por día",
       "leads": "Leads",
       "people": "Personas nuevas",
-      "aria": "{leads} leads y {people} personas nuevas en los últimos {days} días"
+      "aria": "{leads} leads y {people} personas nuevas en los últimos {days} días",
+      "max": "máx. {count}",
+      "table": "Ver los números por día",
+      "colDay": "Día"
     },
     "leads": {
       "empty": "Aún no hay leads.",
-      "seeAll": "Ver todos los contactos",
+      "seeAll": "Ver todos los leads",
       "open": "Abrir el contacto de {name}"
     }
   },

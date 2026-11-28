@@ -750,6 +750,14 @@
       "page": "Page {page} of {pages}",
       "previous": "Previous",
       "next": "Next"
+    },
+    "leadFilter": {
+      "all": "Leads (left a phone)",
+      "today": "Today's leads",
+      "d7": "Leads of the last 7 days",
+      "d30": "Leads of the last 30 days",
+      "clear": "Remove the lead filter",
+      "truncated": "Showing the most recent; {count} older ones were left out."
     }
   },
   "errors": {
@@ -904,7 +912,9 @@
       "conversionPrev": "Previous period: {rate}%",
       "people": "People who came in",
       "peopleHint": "New contacts who actually wrote",
-      "imported": "{count} imported contacts are not counted"
+      "imported": "{count} imported contacts are not counted",
+      "openLeads": "See the leads of the period",
+      "openPeople": "See the contacts"
     },
     "delta": {
       "up": "{pct}% more than the previous period ({previous})",
@@ -955,7 +965,11 @@
       "colLeads": "Leads",
       "live": "Live",
       "post": "Post",
-      "empty": "No comment triggered a flow in this period."
+      "empty": "No comment triggered a flow in this period.",
+      "colRate": "% became lead",
+      "openPost": "Open post",
+      "openPostAria": "Open the post on Instagram (new tab)",
+      "noCaption": "no caption"
     },
     "health": {
       "ok": "All good: no failures in the period.",
@@ -995,11 +1009,14 @@
       "hint": "Leads and new people per day",
       "leads": "Leads",
       "people": "New people",
-      "aria": "{leads} leads and {people} new people in the last {days} days"
+      "aria": "{leads} leads and {people} new people in the last {days} days",
+      "max": "max {count}",
+      "table": "See the numbers per day",
+      "colDay": "Day"
     },
     "leads": {
       "empty": "No leads yet.",
-      "seeAll": "See all contacts",
+      "seeAll": "See all leads",
       "open": "Open the contact {name}"
     }
   },

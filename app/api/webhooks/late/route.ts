@@ -79,7 +79,8 @@ interface CommentWebhookPayload {
     /** Instagram only: present (true) on comments made during a live broadcast. */
     isLive?: boolean;
   };
-  post: { id: string; platformPostId: string };
+  /** `content` and `permalink` come from Zernio's synced copy of the post; either may be null. */
+  post: { id: string | null; platformPostId: string; content?: string | null; permalink?: string | null };
   account: { id: string; platform: string; username: string };
   timestamp: string;
 }
@@ -530,6 +531,7 @@ async function handleCommentWebhook(
           text: payload.comment.text,
           author: payload.comment.author,
           isLive: payload.comment.isLive === true,
+          post: { content: payload.post?.content ?? null, permalink: payload.post?.permalink ?? null },
         },
       });
     } catch (err) {

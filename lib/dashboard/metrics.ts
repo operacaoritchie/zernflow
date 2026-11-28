@@ -70,6 +70,28 @@ export function leadTimes(rows: Array<{ contact_id: string; updated_at: string }
   return out;
 }
 
+/** Lead filter of the Contacts list: every lead, or the leads of one panel period. */
+export type LeadFilter = "all" | DashPeriod;
+
+export function parseLeadFilter(value: unknown): LeadFilter | null {
+  const v = Array.isArray(value) ? value[0] : value;
+  if (v === "all") return "all";
+  return (DASH_PERIODS as readonly string[]).includes(v as string) ? (v as DashPeriod) : null;
+}
+
+/**
+ * Contacts that became a lead in the filter's window (same window as the
+ * panel), newest first. `ids` is capped so it fits a query; `total` is not.
+ */
+export function leadIdsIn(leadAt: Map<string, string>, filter: LeadFilter, now: Date, cap = 200): { ids: string[]; total: number } {
+  const w = filter === "all" ? null : periodWindow(filter, now);
+  const hit = Array.from(leadAt.entries())
+    .filter(([, at]) => !w || between(at, w.from, w.to))
+    .sort((a, b) => new Date(b[1]).getTime() - new Date(a[1]).getTime())
+    .map(([id]) => id);
+  return { ids: hit.slice(0, cap), total: hit.length };
+}
+
 export interface Delta {
   pct: number | null;
   direction: "up" | "down" | "flat";
@@ -121,6 +143,11 @@ export function dailySeries(leadIso: string[], peopleIso: string[], now: Date, d
     if (p) p.people++;
   }
   return points;
+}
+
+/** Every how many days the trend chart writes a date: each day in a week, about six labels in longer ranges. */
+export function labelStep(days: number): number {
+  return days <= 7 ? 1 : Math.ceil(days / 7);
 }
 
 // ── Funnel ───────────────────────────────────────────────────────────────────
@@ -179,6 +206,31 @@ export interface OriginRow {
   comments: number;
   dms: number;
   leads: number;
+  /** Distinct people who commented. */
+  people: number;
+  /** Share of those people who became a lead; null when nobody is identified. */
+  leadPct: number | null;
+  /** Start of the post text and its public link, when the event saved them. */
+  caption: string | null;
+  permalink: string | null;
+}
+
+const CAPTION_MAX = 80;
+
+/**
+ * What to keep from the post a comment was made on, to name the origin later.
+ * The caption is cut short and the link is kept only when it is a real web
+ * address (it ends up in an href).
+ */
+export function originMetadata(
+  post: { content?: string | null; permalink?: string | null } | null | undefined
+): { caption?: string; permalink?: string } {
+  const out: { caption?: string; permalink?: string } = {};
+  const text = (post?.content ?? "").replace(/\s+/g, " ").trim();
+  if (text) out.caption = text.length > CAPTION_MAX ? `${text.slice(0, CAPTION_MAX - 1)}…` : text;
+  const link = (post?.permalink ?? "").trim();
+  if (/^https:\/\/[^\s]+$/i.test(link) && link.length <= 500) out.permalink = link;
+  return out;
 }
 
 export function groupOrigins(
@@ -186,22 +238,28 @@ export function groupOrigins(
   leadIds: Set<string>,
   limit = 5
 ): OriginRow[] {
-  const by = new Map<string, OriginRow & { people: Set<string> }>();
+  type Acc = Omit<OriginRow, "people" | "leadPct"> & { who: Set<string> };
+  const by = new Map<string, Acc>();
   for (const e of events) {
     const postId = typeof e.metadata?.postId === "string" ? e.metadata.postId : null;
     if (!postId) continue;
-    const row = by.get(postId) ?? { postId, isLive: false, comments: 0, dms: 0, leads: 0, people: new Set<string>() };
+    const row = by.get(postId) ?? { postId, isLive: false, comments: 0, dms: 0, leads: 0, caption: null, permalink: null, who: new Set<string>() };
     row.comments++;
     if (e.metadata?.dmSent === true) row.dms++;
     if (e.metadata?.isLive === true) row.isLive = true;
-    if (e.contact_id && leadIds.has(e.contact_id) && !row.people.has(e.contact_id)) {
-      row.people.add(e.contact_id);
-      row.leads++;
+    if (!row.caption && typeof e.metadata?.caption === "string" && e.metadata.caption) row.caption = e.metadata.caption;
+    if (!row.permalink && typeof e.metadata?.permalink === "string" && /^https:\/\//i.test(e.metadata.permalink)) row.permalink = e.metadata.permalink;
+    if (e.contact_id && !row.who.has(e.contact_id)) {
+      row.who.add(e.contact_id);
+      if (leadIds.has(e.contact_id)) row.leads++;
     }
     by.set(postId, row);
   }
   return Array.from(by.values())
-    .map(({ people: _people, ...r }) => r)
+    .map(({ who, ...r }) => ({
+      postId: r.postId, isLive: r.isLive, comments: r.comments, dms: r.dms, leads: r.leads,
+      people: who.size, leadPct: percent(r.leads, who.size), caption: r.caption, permalink: r.permalink,
+    }))
     .sort((a, b) => b.leads - a.leads || b.comments - a.comments)
     .slice(0, limit);
 }
