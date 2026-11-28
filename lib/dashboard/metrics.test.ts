@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  between, buildFunnel, dailySeries, dayKey, delta, deltaTone, groupOrigins, isRealNewContact, labelStep, latestLeads, leadIdsIn, leadTimes,
-  originMetadata, parseLeadFilter,
+  afterLead, between, buildFunnel, dailySeries, dayKey, delta, deltaTone, durationParts, firstStarts, groupOrigins, isRealNewContact, labelStep, latestLeads, leadIdsIn, leadTimes,
+  medianTimeToLead, originMetadata, parseLeadFilter, savedAfterStart,
   orderedFieldSlugs, parsePeriod, percent, periodWindow, prioritizeWaiting, timeLeft, windowStats,
 } from "./metrics";
 
@@ -89,10 +89,83 @@ describe("funnel", () => {
     expect(f.map((s) => s.waiting)).toEqual([1, 1, 0]);
     // entered 5, 3 gave a name, 1 waits at entry -> 1 dropped; name 3, phone 1, 1 waits -> 1 dropped
     expect(f.map((s) => s.dropped)).toEqual([1, 1, 0]);
+    // share of the people who reached the stage before, and where most people are lost
+    expect(f.map((s) => s.pctOfPrevious)).toEqual([null, 60, 33]);
+    expect(f.map((s) => s.biggestDrop)).toEqual([false, true, false]);
+  });
+  it("marks the later stage when it loses more people", () => {
+    const f = buildFunnel({
+      entrants: new Set(["a", "b", "c", "d", "e", "f"]),
+      activeEntrants: new Set(),
+      entryLabel: "Entraram",
+      stages: [{ label: "Nome", contactsWithValue: new Set(["a", "b", "c", "d", "e"]) }, { label: "Telefone", contactsWithValue: new Set(["a"]) }],
+    });
+    expect(f.map((s) => s.biggestDrop)).toEqual([false, false, true]);
   });
   it("handles an empty cohort", () => {
     const f = buildFunnel({ entrants: new Set(), activeEntrants: new Set(), entryLabel: "x", stages: [] });
-    expect(f).toEqual([{ label: "x", reached: 0, pctOfEntrants: null, waiting: 0, dropped: 0 }]);
+    expect(f).toEqual([{ label: "x", reached: 0, pctOfEntrants: null, pctOfPrevious: null, biggestDrop: false, waiting: 0, dropped: 0 }]);
+  });
+  it("marks no drop when nobody is lost", () => {
+    const f = buildFunnel({ entrants: new Set(["a"]), activeEntrants: new Set(), entryLabel: "x", stages: [{ label: "Nome", contactsWithValue: new Set(["a"]) }] });
+    expect(f.map((s) => s.biggestDrop)).toEqual([false, false]);
+  });
+});
+
+describe("a field counts only when saved after the person entered", () => {
+  const sessions = [
+    { contact_id: "a", flow_id: "f1", created_at: "2026-11-27T10:00:00Z" },
+    { contact_id: "a", flow_id: "f1", created_at: "2026-11-28T09:00:00Z" },
+    { contact_id: "b", flow_id: "f1", created_at: "2026-11-28T10:00:00Z" },
+    { contact_id: "c", flow_id: "f2", created_at: "2026-11-28T11:00:00Z" },
+    { contact_id: "old", flow_id: "f1", created_at: "2026-11-10T10:00:00Z" },
+  ];
+  const from = new Date("2026-11-22T03:00:00Z");
+  it("finds when each person first entered in the window, per flow or overall", () => {
+    expect(firstStarts(sessions, from, NOW)).toEqual(new Map([["a", "2026-11-27T10:00:00Z"], ["b", "2026-11-28T10:00:00Z"], ["c", "2026-11-28T11:00:00Z"]]));
+    expect(firstStarts(sessions, from, NOW, "f2")).toEqual(new Map([["c", "2026-11-28T11:00:00Z"]]));
+  });
+  it("leaves out a value saved before the person entered", () => {
+    const starts = firstStarts(sessions, from, NOW);
+    const got = savedAfterStart(
+      [
+        { contact_id: "a", updated_at: "2026-11-27T10:05:00Z" }, // after entering
+        { contact_id: "b", updated_at: "2026-11-20T08:00:00Z" }, // had the phone from an earlier visit
+        { contact_id: "c", updated_at: "2026-11-28T11:00:00Z" }, // same instant counts
+        { contact_id: "ghost", updated_at: "2026-11-28T12:00:00Z" }, // never entered
+      ],
+      starts
+    );
+    expect([...got].sort()).toEqual(["a", "c"]);
+  });
+});
+
+describe("time until the phone is saved", () => {
+  it("is the median between entering the flow and leaving the phone", () => {
+    const sessions = [
+      { contact_id: "a", flow_id: "f1", created_at: "2026-11-28T10:00:00Z" },
+      { contact_id: "b", flow_id: "f1", created_at: "2026-11-28T10:00:00Z" },
+      { contact_id: "c", flow_id: "f1", created_at: "2026-11-28T10:00:00Z" },
+      { contact_id: "c", flow_id: "f1", created_at: "2026-11-28T12:00:00Z" }, // came back after becoming a lead
+      { contact_id: "d", flow_id: "f2", created_at: "2026-11-28T10:00:00Z" },
+    ];
+    const leadAt = new Map([["a", "2026-11-28T10:02:00Z"], ["b", "2026-11-28T10:04:00Z"], ["c", "2026-11-28T10:30:00Z"], ["d", "2026-11-28T10:01:00Z"], ["x", "2026-11-28T09:00:00Z"]]);
+    expect(medianTimeToLead(sessions, leadAt, "f1")).toBe(4 * 60_000);
+    expect(medianTimeToLead(sessions.slice(0, 2), leadAt, "f1")).toBe(3 * 60_000);
+    expect(medianTimeToLead(sessions, new Map(), "f1")).toBeNull();
+  });
+  it("is said in minutes, or hours and minutes", () => {
+    expect(durationParts(20_000)).toEqual({ kind: "under", hours: 0, minutes: 0 });
+    expect(durationParts(4.5 * 60_000)).toEqual({ kind: "minutes", hours: 0, minutes: 5 });
+    expect(durationParts(130 * 60_000)).toEqual({ kind: "hours", hours: 2, minutes: 10 });
+  });
+});
+
+describe("after the lead", () => {
+  it("counts leads of the period nobody reached on WhatsApp yet", () => {
+    const r = afterLead(["a", "b", "c", "d"], new Set(["a", "zz"]), new Set(["c"]));
+    expect(r).toEqual({ total: 4, contacted: 2, uncontacted: 2 });
+    expect(afterLead([], new Set(), new Set())).toEqual({ total: 0, contacted: 0, uncontacted: 0 });
   });
 });
 
