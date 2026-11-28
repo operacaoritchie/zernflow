@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/types/database";
 import { executeFlow } from "@/lib/flow-engine/engine";
 import { createZernioClient } from "@/lib/zernio-client";
+import { originMetadata } from "@/lib/dashboard/metrics";
 
 type Channel = Database["public"]["Tables"]["channels"]["Row"];
 type Trigger = Database["public"]["Tables"]["triggers"]["Row"];
@@ -14,6 +15,8 @@ export interface IncomingComment {
   /** Instagram only: true when the comment was made during a live broadcast
    *  (Zernio's `comment.isLive`, derived from Meta's `live_comments` field). */
   isLive?: boolean;
+  /** Text and public link of the post, when the webhook sent them: used to name the origin on the Início panel. */
+  post?: { content?: string | null; permalink?: string | null };
 }
 
 /** Live comments run `live_comment` triggers; every other comment runs
@@ -297,6 +300,7 @@ export async function processComment({
         isLive: comment.isLive === true,
         dmSent,
         replySent,
+        ...originMetadata(comment.post),
       } as unknown as Json,
     });
 

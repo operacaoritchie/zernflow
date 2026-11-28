@@ -120,7 +120,7 @@ describe("loadDashboard", () => {
     expect(d.act.flowCount).toBe(1);
     expect(d.act.windows).toEqual({ open: 2, closingSoon: 1, byPlatform: { instagram: 2 } });
 
-    expect(d.origins).toEqual([{ postId: "p1", isLive: true, comments: 2, dms: 2, leads: 1 }]);
+    expect(d.origins).toEqual([{ postId: "p1", isLive: true, comments: 2, dms: 2, leads: 1, people: 2, leadPct: 50, caption: null, permalink: null }]);
     expect(d.health.messagesFailed).toBe(1);
     expect(d.health.invalidAttempts).toBe(1);
     expect(d.health.inactiveChannels).toBe(1);
