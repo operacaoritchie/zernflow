@@ -1,20 +1,39 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { labelMap } from "../mcp/flow-summary";
 import {
-  between, buildFunnel, dailySeries, delta, groupOrigins, isRealNewContact, leadTimes, mergeFeed,
-  orderedFieldSlugs, percent, periodWindow, windowStats,
-  type DashPeriod, type DayPoint, type Delta, type FeedItem, type FunnelStage, type OriginRow, type WindowStats,
+  between, buildFunnel, dailySeries, delta, groupOrigins, isRealNewContact, latestLeads, leadTimes,
+  orderedFieldSlugs, percent, periodWindow, prioritizeWaiting, windowStats,
+  type ConversationRef, type DashPeriod, type DayPoint, type Delta, type FunnelStage, type OriginRow, type RankedWaiting, type WindowStats,
 } from "./metrics";
 
 type Db = SupabaseClient;
 const DAY = 86_400_000;
 
+/** How many people each "act now" group lists; the totals are always exact. */
+const REACHABLE_SHOWN = 8;
+const CLOSED_SHOWN = 12;
+const LEADS_SHOWN = 8;
+
 export interface WaitingItem {
+  /** Flow session id: unique per row, even when one person waits in two flows. */
+  sessionId: string;
   contactId: string;
   name: string | null;
   flow: string;
   stage: string | null;
   since: string;
+  /** Conversation to open; null when the person has none in this workspace. */
+  conversationId: string | null;
+  platform: string | null;
+  closesAt: string | null;
+  closingSoon: boolean;
+}
+
+export interface LeadItem {
+  contactId: string;
+  name: string | null;
+  flow: string | null;
+  at: string;
 }
 
 export interface FlowFunnel {
@@ -33,7 +52,21 @@ export interface DashboardData {
     conversion: { rate: number | null; previousRate: number | null; leads: number; entrants: number };
     people: { value: number; previous: number; delta: Delta; importedIgnored: number };
   };
-  act: { waitingTotal: number; waiting: WaitingItem[]; windows: WindowStats };
+  act: {
+    /** Everyone a flow is waiting for. */
+    waitingTotal: number;
+    /** Waiting and still inside the 24h window, the one closing first on top. */
+    reachable: WaitingItem[];
+    reachableTotal: number;
+    /** Of the reachable ones, how many close within 6 hours. */
+    closingSoon: number;
+    closed: WaitingItem[];
+    closedTotal: number;
+    /** Distinct flows among the people waiting (one flow = no need to repeat its name). */
+    flowCount: number;
+    /** Every open window in the workspace, waiting or not. */
+    windows: WindowStats;
+  };
   funnels: FlowFunnel[];
   origins: OriginRow[];
   health: {
@@ -46,9 +79,13 @@ export interface DashboardData {
     blockedReasons: Array<{ reason: string; count: number }>;
     inactiveChannels: number;
     optOuts: number;
+    /** Latest failed sends of the period, to open the contact. */
+    recentFailures: Array<{ contactId: string; name: string | null; at: string }>;
+    /** Flow with most refused answers in the period. */
+    invalidFlowId: string | null;
   };
   trend: DayPoint[];
-  feed: FeedItem[];
+  latestLeads: LeadItem[];
   loadErrors: string[];
 }
 
@@ -114,15 +151,15 @@ export async function loadDashboard(
   // ── Round 1: everything that does not depend on something else ──────────────
   const [
     contactsRes, defsRes, flowsRes, sessionsRes, waitingRes, convsRes, commentsRes,
-    failedNow, failedPrev, invalidRes, feedEventsRes, broadcastsRes, channelsRes,
+    failedNow, failedPrev, invalidRes, failuresRes, broadcastsRes, channelsRes,
   ] = await Promise.all([
     db.from("contacts").select("id, display_name, created_at, last_interaction_at, opt_out_at")
       .eq("workspace_id", workspaceId).gte("created_at", contactsFrom).order("created_at", { ascending: false }).limit(5000),
     db.from("custom_field_definitions").select("id, slug, name, type").eq("workspace_id", workspaceId),
     db.from("flows").select("id, name, status, nodes, edges").eq("workspace_id", workspaceId),
     db.from("flow_sessions").select("contact_id, flow_id, status, created_at").gte("created_at", w.prevFrom.toISOString()).limit(10000),
-    db.from("flow_sessions").select("contact_id, flow_id, current_node_id, updated_at")
-      .eq("status", "active").eq("waiting_for_input", true).order("updated_at", { ascending: true }).limit(500),
+    db.from("flow_sessions").select("id, contact_id, flow_id, channel_id, current_node_id, updated_at")
+      .eq("status", "active").eq("waiting_for_input", true).order("updated_at", { ascending: false }).limit(500),
     db.from("conversations").select("platform, last_inbound_at").eq("workspace_id", workspaceId).gte("last_inbound_at", since24h).limit(5000),
     db.from("analytics_events").select("contact_id, metadata").eq("workspace_id", workspaceId).eq("event_type", "comment_matched")
       .gte("created_at", w.from.toISOString()).limit(5000),
@@ -132,8 +169,8 @@ export async function loadDashboard(
       .gte("created_at", w.prevFrom.toISOString()).lt("created_at", w.prevTo.toISOString()),
     db.from("analytics_events").select("flow_id, contact_id, metadata").eq("workspace_id", workspaceId).eq("event_type", "field_invalid")
       .gte("created_at", w.from.toISOString()).limit(2000),
-    db.from("analytics_events").select("event_type, contact_id, created_at").eq("workspace_id", workspaceId)
-      .in("event_type", ["message_failed", "broadcast_failed", "field_invalid"]).order("created_at", { ascending: false }).limit(15),
+    db.from("analytics_events").select("contact_id, created_at").eq("workspace_id", workspaceId).eq("event_type", "message_failed")
+      .gte("created_at", w.from.toISOString()).order("created_at", { ascending: false }).limit(3),
     db.from("broadcasts").select("id, skipped, failed").eq("workspace_id", workspaceId).gte("created_at", w.from.toISOString()).limit(200),
     db.from("channels").select("is_active").eq("workspace_id", workspaceId),
   ]);
@@ -142,11 +179,12 @@ export async function loadDashboard(
   const defs = rowsOf<FieldDef>(defsRes, "fields", errors);
   const flows = rowsOf<FlowRow>(flowsRes, "flows", errors);
   const sessions = rowsOf<SessionRow>(sessionsRes, "sessions", errors);
-  const waitingRows = rowsOf<{ contact_id: string; flow_id: string; current_node_id: string | null; updated_at: string }>(waitingRes, "waiting", errors);
+  const waitingRows = rowsOf<{ id: string; contact_id: string; flow_id: string; channel_id: string | null; current_node_id: string | null; updated_at: string }>(waitingRes, "waiting", errors);
   const convs = rowsOf<{ platform: string; last_inbound_at: string | null }>(convsRes, "conversations", errors);
   const comments = rowsOf<{ contact_id: string | null; metadata: Record<string, unknown> | null }>(commentsRes, "comments", errors);
   const invalid = rowsOf<{ flow_id: string | null; contact_id: string | null; metadata: Record<string, unknown> | null }>(invalidRes, "invalid", errors);
-  const feedEvents = rowsOf<{ event_type: string; contact_id: string | null; created_at: string }>(feedEventsRes, "feed", errors);
+  const failures = rowsOf<{ contact_id: string | null; created_at: string }>(failuresRes, "failures", errors)
+    .filter((e): e is { contact_id: string; created_at: string } => !!e.contact_id);
   const broadcasts = rowsOf<{ id: string; skipped: number; failed: number }>(broadcastsRes, "broadcasts", errors);
   const channels = rowsOf<{ is_active: boolean }>(channelsRes, "channels", errors);
 
@@ -159,8 +197,11 @@ export async function loadDashboard(
   }));
   const stageFieldIds = Array.from(new Set(flowStages.flatMap((s) => s.fields.map((d) => d.id))));
   const broadcastIds = broadcasts.map((b) => b.id);
+  const flowById = new Map(flows.map((f) => [f.id, { name: f.name, labels: labelMap(f.nodes) }]));
+  const waitingKnown = waitingRows.filter((r) => flowById.has(r.flow_id));
+  const waitingContactIds = Array.from(new Set(waitingKnown.map((r) => r.contact_id))).slice(0, 200);
 
-  const [leadValuesRes, stageValuesRes, skipRes] = await Promise.all([
+  const [leadValuesRes, stageValuesRes, skipRes, waitingConvsRes] = await Promise.all([
     phoneIds.length
       ? db.from("contact_custom_fields").select("contact_id, updated_at").in("field_id", phoneIds).neq("value", "").limit(10000)
       : Promise.resolve({ data: [], error: null }),
@@ -170,7 +211,12 @@ export async function loadDashboard(
     broadcastIds.length
       ? db.from("broadcast_recipients").select("skip_reason").in("broadcast_id", broadcastIds).not("skip_reason", "is", null).limit(5000)
       : Promise.resolve({ data: [], error: null }),
+    // The conversation of each person waiting: where to click, and whether the 24h window is still open.
+    waitingContactIds.length
+      ? db.from("conversations").select("id, contact_id, channel_id, platform, last_inbound_at").eq("workspace_id", workspaceId).in("contact_id", waitingContactIds).limit(1000)
+      : Promise.resolve({ data: [], error: null }),
   ]);
+  const waitingConvs = rowsOf<ConversationRef>(waitingConvsRes, "waiting conversations", errors);
   const leadRows = rowsOf<{ contact_id: string; updated_at: string }>(leadValuesRes, "leads", errors);
   const stageValues = rowsOf<{ contact_id: string; field_id: string }>(stageValuesRes, "stage values", errors);
   const skipRows = rowsOf<{ skip_reason: string }>(skipRes, "skips", errors);
@@ -225,16 +271,22 @@ export async function loadDashboard(
     .slice(0, 3);
 
   // ── Act now ──────────────────────────────────────────────────────────────────
-  const flowById = new Map(flows.map((f) => [f.id, { name: f.name, labels: labelMap(f.nodes) }]));
-  const waitingKnown = waitingRows.filter((r) => flowById.has(r.flow_id));
+  const ranked = prioritizeWaiting(
+    waitingKnown.map((r) => ({ sessionId: r.id, contactId: r.contact_id, channelId: r.channel_id, since: r.updated_at, flowId: r.flow_id, nodeId: r.current_node_id })),
+    waitingConvs,
+    now
+  );
+  const reachableShown = ranked.reachable.slice(0, REACHABLE_SHOWN);
+  const closedShown = ranked.closed.slice(0, CLOSED_SHOWN);
+  const leadList = latestLeads(leadAt, sessions, LEADS_SHOWN);
 
-  // Names for the waiting list and the feed
+  // Names for the lists
   const known = new Map(contacts.map((c) => [c.id, c.display_name]));
-  const recentLeads = Array.from(leadAt.entries()).sort((a, b) => (a[1] < b[1] ? 1 : -1)).slice(0, 15);
   const wanted = new Set<string>([
-    ...waitingKnown.slice(0, 8).map((r) => r.contact_id),
-    ...recentLeads.map(([id]) => id),
-    ...feedEvents.map((e) => e.contact_id).filter((id): id is string => !!id),
+    ...reachableShown.map((r) => r.item.contactId),
+    ...closedShown.map((r) => r.item.contactId),
+    ...leadList.map((l) => l.contactId),
+    ...failures.map((e) => e.contact_id),
   ]);
   const missing = Array.from(wanted).filter((id) => !known.has(id)).slice(0, 80);
   if (missing.length) {
@@ -242,18 +294,24 @@ export async function loadDashboard(
     for (const r of rowsOf<{ id: string; display_name: string | null }>(namesRes, "names", errors)) known.set(r.id, r.display_name);
   }
 
-  const waiting: WaitingItem[] = waitingKnown.slice(0, 8).map((r) => {
-    const f = flowById.get(r.flow_id)!;
+  type Ranked = RankedWaiting<{ sessionId: string; contactId: string; since: string; flowId: string; nodeId: string | null }>;
+  const toItem = (r: Ranked): WaitingItem => {
+    const f = flowById.get(r.item.flowId)!;
     return {
-      contactId: r.contact_id,
-      name: known.get(r.contact_id) ?? null,
+      sessionId: r.item.sessionId,
+      contactId: r.item.contactId,
+      name: known.get(r.item.contactId) ?? null,
       flow: f.name,
-      stage: r.current_node_id ? f.labels.get(r.current_node_id) ?? null : null,
-      since: r.updated_at,
+      stage: r.item.nodeId ? f.labels.get(r.item.nodeId) ?? null : null,
+      since: r.item.since,
+      conversationId: r.conversationId,
+      platform: r.platform,
+      closesAt: r.closesAt,
+      closingSoon: r.closingSoon,
     };
-  });
+  };
 
-  // ── Origin, health, trend, feed ──────────────────────────────────────────────
+  // ── Origin, health, trend ──────────────────────────────────────────────
   const reasons = new Map<string, number>();
   for (const r of skipRows) reasons.set(r.skip_reason, (reasons.get(r.skip_reason) ?? 0) + 1);
 
@@ -264,18 +322,9 @@ export async function loadDashboard(
     trendDays
   );
 
-  const feed = mergeFeed(
-    [
-      ...recentLeads.map(([id, at]): FeedItem => ({ kind: "lead", at, contactName: known.get(id) ?? null })),
-      ...realPeople.slice(0, 15).map((c): FeedItem => ({ kind: "new_person", at: c.created_at, contactName: c.display_name })),
-      ...feedEvents.map((e): FeedItem => ({
-        kind: e.event_type === "field_invalid" ? "field_invalid" : e.event_type === "broadcast_failed" ? "broadcast_failed" : "message_failed",
-        at: e.created_at,
-        contactName: e.contact_id ? known.get(e.contact_id) ?? null : null,
-      })),
-    ],
-    15
-  );
+  const invalidByFlow = new Map<string, number>();
+  for (const e of invalid) if (e.flow_id) invalidByFlow.set(e.flow_id, (invalidByFlow.get(e.flow_id) ?? 0) + 1);
+  const invalidFlowId = Array.from(invalidByFlow.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 
   return {
     period,
@@ -291,7 +340,16 @@ export async function loadDashboard(
       },
       people: { value: peopleNow, previous: peoplePrev, delta: delta(peopleNow, peoplePrev), importedIgnored },
     },
-    act: { waitingTotal: waitingKnown.length, waiting, windows: windowStats(convs, now) },
+    act: {
+      waitingTotal: waitingKnown.length,
+      reachable: reachableShown.map(toItem),
+      reachableTotal: ranked.reachable.length,
+      closingSoon: ranked.closingSoon,
+      closed: closedShown.map(toItem),
+      closedTotal: ranked.closed.length,
+      flowCount: new Set(waitingKnown.map((r) => r.flow_id)).size,
+      windows: windowStats(convs, now),
+    },
     funnels,
     origins: groupOrigins(comments, leadIds),
     health: {
@@ -304,9 +362,11 @@ export async function loadDashboard(
       blockedReasons: Array.from(reasons.entries()).map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count).slice(0, 3),
       inactiveChannels: channels.filter((c) => !c.is_active).length,
       optOuts: contacts.filter((c) => between(c.opt_out_at, w.from, w.to)).length,
+      recentFailures: failures.map((e) => ({ contactId: e.contact_id, name: known.get(e.contact_id) ?? null, at: e.created_at })),
+      invalidFlowId,
     },
     trend,
-    feed,
+    latestLeads: leadList.map((l) => ({ contactId: l.contactId, name: known.get(l.contactId) ?? null, flow: l.flowId ? flowById.get(l.flowId)?.name ?? null : null, at: l.at })),
     loadErrors: errors,
   };
 }

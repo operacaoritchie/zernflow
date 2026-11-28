@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  between, buildFunnel, dailySeries, dayKey, delta, groupOrigins, isRealNewContact, leadTimes,
-  mergeFeed, orderedFieldSlugs, parsePeriod, percent, periodWindow, windowStats,
+  between, buildFunnel, dailySeries, dayKey, delta, deltaTone, groupOrigins, isRealNewContact, latestLeads, leadTimes,
+  orderedFieldSlugs, parsePeriod, percent, periodWindow, prioritizeWaiting, timeLeft, windowStats,
 } from "./metrics";
 
 const NOW = new Date("2026-11-28T15:00:00Z"); // 12:00 in Brasília
@@ -129,17 +129,78 @@ describe("24h window", () => {
   });
 });
 
-describe("feed", () => {
-  it("sorts newest first and caps the list", () => {
-    const f = mergeFeed(
-      [
-        { kind: "lead", at: "2026-11-28T10:00:00Z", contactName: "A" },
-        { kind: "message_failed", at: "2026-11-28T12:00:00Z", contactName: null },
-        { kind: "new_person", at: "2026-11-28T11:00:00Z", contactName: "B" },
-      ],
-      2
+describe("act now: who is waiting and can still be reached", () => {
+  const conv = (id: string, contact: string, last: string | null, channel = "ch1") => ({ id, contact_id: contact, channel_id: channel, platform: "instagram", last_inbound_at: last });
+  const sess = (sessionId: string, contactId: string, since: string, channelId = "ch1") => ({ sessionId, contactId, channelId, since });
+
+  it("puts open windows first, the one that closes soonest on top", () => {
+    const r = prioritizeWaiting(
+      [sess("s1", "a", "2026-11-26T16:00:00Z"), sess("s2", "b", "2026-11-28T12:00:00Z"), sess("s3", "c", "2026-11-28T10:00:00Z"), sess("s4", "d", "2026-11-27T17:00:00Z")],
+      [conv("va", "a", "2026-11-26T16:00:00Z"), conv("vb", "b", "2026-11-28T12:00:00Z"), conv("vc", "c", "2026-11-27T18:00:00Z"), conv("vd", "d", "2026-11-27T20:30:00Z")],
+      NOW
     );
-    expect(f.map((i) => i.kind)).toEqual(["message_failed", "new_person"]);
+    expect(r.reachable.map((x) => x.item.sessionId)).toEqual(["s3", "s4", "s2"]);
+    expect(r.reachable.map((x) => x.closesAt)).toEqual(["2026-11-28T18:00:00.000Z", "2026-11-28T20:30:00.000Z", "2026-11-29T12:00:00.000Z"]);
+    expect(r.reachable.map((x) => x.closingSoon)).toEqual([true, true, false]);
+    expect(r.reachable[0].conversationId).toBe("vc");
+    expect(r.closingSoon).toBe(2);
+    expect(r.closed.map((x) => x.item.sessionId)).toEqual(["s1"]);
+  });
+  it("treats exactly 24h and a missing conversation as not reachable, most recent first", () => {
+    const r = prioritizeWaiting(
+      [sess("s1", "a", "2026-11-27T15:00:00Z"), sess("s2", "ghost", "2026-11-28T09:00:00Z"), sess("s3", "n", "2026-11-28T11:00:00Z")],
+      [conv("va", "a", "2026-11-27T15:00:00Z"), conv("vn", "n", null)],
+      NOW
+    );
+    expect(r.reachable).toEqual([]);
+    expect(r.closed.map((x) => x.item.sessionId)).toEqual(["s3", "s2", "s1"]);
+    expect(r.closed.map((x) => x.conversationId)).toEqual(["vn", null, "va"]);
+  });
+  it("uses the conversation of the session's channel, else the contact's most recent one", () => {
+    const convs = [conv("ig", "a", "2026-11-28T14:00:00Z", "ch-ig"), conv("wa", "a", "2026-11-27T16:00:00Z", "ch-wa")];
+    expect(prioritizeWaiting([sess("s1", "a", "2026-11-27T16:00:00Z", "ch-wa")], convs, NOW).reachable[0].conversationId).toBe("wa");
+    expect(prioritizeWaiting([sess("s1", "a", "2026-11-27T16:00:00Z", "other")], convs, NOW).reachable[0].conversationId).toBe("ig");
+  });
+  it("keeps two sessions of the same contact as two rows", () => {
+    const r = prioritizeWaiting([sess("s1", "a", "2026-11-28T12:00:00Z"), sess("s2", "a", "2026-11-28T13:00:00Z")], [conv("va", "a", "2026-11-28T13:00:00Z")], NOW);
+    expect(r.reachable.map((x) => x.item.sessionId).sort()).toEqual(["s1", "s2"]);
+  });
+});
+
+describe("time left in a window", () => {
+  it("speaks in whole hours, and in minutes in the last hour", () => {
+    expect(timeLeft("2026-11-28T18:00:00Z", NOW)).toEqual({ unit: "hours", value: 3 });
+    expect(timeLeft("2026-11-28T18:59:00Z", NOW)).toEqual({ unit: "hours", value: 3 });
+    expect(timeLeft("2026-11-28T15:40:00Z", NOW)).toEqual({ unit: "minutes", value: 40 });
+    expect(timeLeft("2026-11-28T15:00:20Z", NOW)).toEqual({ unit: "minutes", value: 1 });
+    expect(timeLeft("2026-11-28T14:00:00Z", NOW)).toEqual({ unit: "minutes", value: 0 });
+  });
+});
+
+describe("latest leads", () => {
+  it("lists the most recent leads with the flow they were in when they left the phone", () => {
+    const leadAt = new Map([["a", "2026-11-28T10:06:00Z"], ["b", "2026-11-27T09:00:00Z"], ["c", "2026-11-20T09:00:00Z"]]);
+    const sessions = [
+      { contact_id: "a", flow_id: "f1", created_at: "2026-11-28T10:00:00Z" },
+      { contact_id: "a", flow_id: "f2", created_at: "2026-11-28T11:00:00Z" }, // started after the phone was saved
+      { contact_id: "b", flow_id: "f1", created_at: "2026-11-26T09:00:00Z" },
+      { contact_id: "b", flow_id: "f3", created_at: "2026-11-27T08:00:00Z" },
+    ];
+    expect(latestLeads(leadAt, sessions, 2)).toEqual([
+      { contactId: "a", at: "2026-11-28T10:06:00Z", flowId: "f1" },
+      { contactId: "b", at: "2026-11-27T09:00:00Z", flowId: "f3" },
+    ]);
+    expect(latestLeads(leadAt, sessions, 8)[2]).toEqual({ contactId: "c", at: "2026-11-20T09:00:00Z", flowId: null });
+  });
+});
+
+describe("comparison without a base", () => {
+  it("is neutral when the previous period had nothing", () => {
+    expect(deltaTone(delta(4, 0), 0)).toBe("none");
+    expect(deltaTone(delta(0, 0), 0)).toBe("none");
+    expect(deltaTone(delta(10, 5), 5)).toBe("up");
+    expect(deltaTone(delta(3, 4), 4)).toBe("down");
+    expect(deltaTone(delta(5, 5), 5)).toBe("flat");
   });
 });
 

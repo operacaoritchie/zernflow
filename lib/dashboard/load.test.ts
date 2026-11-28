@@ -62,8 +62,8 @@ const tables = (): Record<string, Row[]> => ({
   flow_sessions: [
     { contact_id: "c1", flow_id: "fl1", status: "completed", created_at: "2026-11-28T10:00:00Z" },
     { contact_id: "c2", flow_id: "fl1", status: "completed", created_at: "2026-11-27T10:00:00Z" },
-    { contact_id: "c3", flow_id: "fl1", status: "active", waiting_for_input: true, current_node_id: "w2", created_at: "2026-11-26T10:00:00Z", updated_at: "2026-11-26T12:00:00Z" },
-    { contact_id: "c4", flow_id: "fl1", status: "active", waiting_for_input: true, current_node_id: "w1", created_at: "2026-11-26T10:00:00Z", updated_at: "2026-11-27T12:00:00Z" },
+    { id: "s3", channel_id: "ch1", contact_id: "c3", flow_id: "fl1", status: "active", waiting_for_input: true, current_node_id: "w2", created_at: "2026-11-26T10:00:00Z", updated_at: "2026-11-26T12:00:00Z" },
+    { id: "s4", channel_id: "ch1", contact_id: "c4", flow_id: "fl1", status: "active", waiting_for_input: true, current_node_id: "w1", created_at: "2026-11-26T10:00:00Z", updated_at: "2026-11-27T12:00:00Z" },
     { contact_id: "old", flow_id: "fl1", status: "completed", created_at: "2026-11-18T10:00:00Z" },
   ],
   contact_custom_fields: [
@@ -74,8 +74,10 @@ const tables = (): Record<string, Row[]> => ({
     { contact_id: "old", field_id: "f-tel", value: "11888880000", updated_at: "2026-11-18T10:05:00Z" },
   ],
   conversations: [
-    { workspace_id: W, platform: "instagram", last_inbound_at: "2026-11-28T14:00:00Z" },
-    { workspace_id: W, platform: "instagram", last_inbound_at: "2026-11-27T20:00:00Z" },
+    { id: "v1", contact_id: "c1", channel_id: "ch1", workspace_id: W, platform: "instagram", last_inbound_at: "2026-11-28T14:00:00Z" },
+    { id: "v3", contact_id: "c3", channel_id: "ch1", workspace_id: W, platform: "instagram", last_inbound_at: "2026-11-27T20:00:00Z" },
+    { id: "v4", contact_id: "c4", channel_id: "ch1", workspace_id: W, platform: "instagram", last_inbound_at: "2026-11-26T10:00:00Z" },
+    { id: "vx", contact_id: "c3", channel_id: "ch1", workspace_id: "other-ws", platform: "instagram", last_inbound_at: "2026-11-28T14:59:00Z" },
   ],
   analytics_events: [
     { workspace_id: W, event_type: "comment_matched", contact_id: "c1", created_at: "2026-11-28T09:00:00Z", metadata: { postId: "p1", isLive: true, dmSent: true } },
@@ -107,17 +109,30 @@ describe("loadDashboard", () => {
     expect(f.stages[0].waiting).toBe(1); // Dani waits right after entering
     expect(f.stages[2].invalidAttempts).toBe(1);
 
-    // longest waiting first, with the label the editor gave the node
+    // who can still be reached comes first, with the conversation to open; closed windows are kept apart
     expect(d.act.waitingTotal).toBe(2);
-    expect(d.act.waiting.map((w) => [w.name, w.stage])).toEqual([["Caio", "Espera o telefone"], ["Dani", "Espera o nome"]]);
+    expect(d.act.reachable).toEqual([{
+      sessionId: "s3", contactId: "c3", name: "Caio", flow: "CURSO", stage: "Espera o telefone", since: "2026-11-26T12:00:00Z",
+      conversationId: "v3", platform: "instagram", closesAt: "2026-11-28T20:00:00.000Z", closingSoon: true,
+    }]);
+    expect(d.act.closed.map((w) => [w.sessionId, w.name, w.stage, w.conversationId])).toEqual([["s4", "Dani", "Espera o nome", "v4"]]);
+    expect(d.act.closingSoon).toBe(1);
+    expect(d.act.flowCount).toBe(1);
     expect(d.act.windows).toEqual({ open: 2, closingSoon: 1, byPlatform: { instagram: 2 } });
 
     expect(d.origins).toEqual([{ postId: "p1", isLive: true, comments: 2, dms: 2, leads: 1 }]);
     expect(d.health.messagesFailed).toBe(1);
     expect(d.health.invalidAttempts).toBe(1);
     expect(d.health.inactiveChannels).toBe(1);
+    expect(d.health.recentFailures).toEqual([{ contactId: "c4", name: "Dani", at: "2026-11-27T13:00:00Z" }]);
+    expect(d.health.invalidFlowId).toBe("fl1");
     expect(d.trend.length).toBe(7);
-    expect(d.feed[0].kind).toBe("lead");
+    // the feed of "someone entered" is gone: only leads, newest first, with the flow they came from
+    expect(d.latestLeads).toEqual([
+      { contactId: "c1", name: "Ana", flow: "CURSO", at: "2026-11-28T10:06:00Z" },
+      { contactId: "old", name: "Antigo", flow: "CURSO", at: "2026-11-18T10:05:00Z" },
+    ]);
+    expect("feed" in d).toBe(false);
   });
 
   it("reports a failed query instead of throwing", async () => {

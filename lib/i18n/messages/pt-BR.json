@@ -876,6 +876,9 @@
     "title": "Início",
     "subtitle": "O que a operação trouxe e o que precisa de você agora",
     "justNow": "agora mesmo",
+    "someone": "alguém",
+    "updatedAt": "Atualizado às {time}",
+    "refresh": "Atualizar",
     "loadWarning": "Alguns números não carregaram. Atualize a página para tentar de novo.",
     "period": {
       "label": "Período",
@@ -890,7 +893,7 @@
       "origin": "Origem",
       "health": "Saúde",
       "trend": "Tendência",
-      "feed": "Atividade do negócio"
+      "leads": "Últimos leads"
     },
     "results": {
       "leads": "Leads captados",
@@ -906,19 +909,35 @@
     "delta": {
       "up": "{pct}% a mais que o período anterior ({previous})",
       "down": "{pct}% a menos que o período anterior ({previous})",
-      "new": "Novo: o período anterior teve {previous}",
-      "flat": "Igual ao período anterior ({previous})"
+      "flat": "Igual ao período anterior ({previous})",
+      "none": "Sem período anterior para comparar"
     },
     "act": {
-      "waiting": "Aguardando resposta",
-      "waitingHint": "Pessoas no meio de um fluxo, esperando a resposta delas",
-      "waitingNone": "Ninguém esperando resposta agora.",
-      "waitingMore": "e mais {count}",
-      "windows": "Janelas de 24h abertas",
-      "windowsHint": "Quem ainda dá para alcançar com mensagem livre",
-      "windowsNone": "Nenhuma janela aberta agora.",
-      "windowsClosing": "{count} fecham nas próximas 6 horas",
-      "openInbox": "Abrir caixa de entrada"
+      "reachable": "Aguardando com a janela aberta",
+      "reachableHint": "Pessoas no meio de um fluxo que ainda dá para alcançar com mensagem livre. Quem fecha primeiro vem primeiro.",
+      "closingSoon": {
+        "one": "{count} fecha em até 6 horas",
+        "other": "{count} fecham em até 6 horas"
+      },
+      "windowsTotal": {
+        "one": "{count} janela de 24h aberta no total",
+        "other": "{count} janelas de 24h abertas no total"
+      },
+      "openInbox": "Abrir caixa de entrada",
+      "none": "Ninguém com a janela aberta esperando resposta agora.",
+      "closesInHours": "fecha em {count}h",
+      "closesInMinutes": "fecha em {count} min",
+      "more": "e mais {count} na caixa de entrada",
+      "closed": {
+        "one": "{count} aguardando com a janela de 24h fechada",
+        "other": "{count} aguardando com a janela de 24h fechada"
+      },
+      "closedHint": "Não dá mais para enviar mensagem livre: a pessoa precisa escrever de novo.",
+      "closedMore": "e mais {count}",
+      "seeAll": "ver todos",
+      "waitingSince": "esperando {time}",
+      "openConversation": "Abrir a conversa de {name}",
+      "openContact": "Abrir o contato de {name}"
     },
     "funnel": {
       "entered": "Entraram no fluxo",
@@ -940,14 +959,24 @@
     },
     "health": {
       "ok": "Tudo certo: sem falhas no período.",
-      "messagesFailed": "Envios com falha",
-      "messagesFailedHint": "{previous} no período anterior",
-      "invalid": "Respostas inválidas",
-      "invalidHint": "{people} pessoas digitaram algo que o fluxo recusou",
-      "broadcasts": "Transmissões",
-      "broadcastsHint": "{blocked} bloqueados · {failed} com falha",
-      "channels": "Canais inativos",
-      "channelsHint": "Conexões que precisam ser refeitas",
+      "messagesFailed": {
+        "one": "{count} envio com falha",
+        "other": "{count} envios com falha"
+      },
+      "messagesFailedPrev": "{previous} no período anterior",
+      "openContact": "Abrir {name}",
+      "invalid": {
+        "one": "{count} resposta inválida ({people} pessoas)",
+        "other": "{count} respostas inválidas ({people} pessoas)"
+      },
+      "openFlow": "Ver o fluxo",
+      "broadcasts": "Transmissões: {blocked} bloqueados · {failed} com falha",
+      "openBroadcasts": "Ver transmissões",
+      "channels": {
+        "one": "{count} canal inativo",
+        "other": "{count} canais inativos"
+      },
+      "openChannels": "Reconectar",
       "optOuts": "{count} pediram para sair no período"
     },
     "reasons": {
@@ -968,14 +997,10 @@
       "people": "Pessoas novas",
       "aria": "{leads} leads e {people} pessoas novas nos últimos {days} dias"
     },
-    "feed": {
-      "someone": "alguém",
-      "empty": "Nada de novo ainda.",
-      "lead": "{name} deixou o telefone",
-      "newPerson": "{name} entrou",
-      "messageFailed": "Falha ao enviar mensagem para {name}",
-      "fieldInvalid": "{name} digitou um dado inválido",
-      "broadcastFailed": "Falha em transmissão"
+    "leads": {
+      "empty": "Nenhum lead ainda.",
+      "seeAll": "Ver todos os contatos",
+      "open": "Abrir o contato de {name}"
     }
   },
   "inbox": {

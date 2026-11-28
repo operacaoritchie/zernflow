@@ -1,13 +1,15 @@
 import Link from "next/link";
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Hourglass, Minus, MessageSquare, Percent, Phone, Plug, Radio, Target, Timer,
-  UserPlus, Users,
+  AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronRight, Clock, MessageSquare, Minus, Percent, Phone, Plug, Radio,
+  Target, Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getFormatter, getT } from "@/lib/i18n/server";
 import type { Formatter, Translator } from "@/lib/i18n/translator";
-import { DASH_PERIODS, type Delta, type FeedKind } from "@/lib/dashboard/metrics";
-import type { DashboardData, FlowFunnel } from "@/lib/dashboard/load";
+import { DASH_PERIODS, deltaTone, timeLeft, type Delta } from "@/lib/dashboard/metrics";
+import type { DashboardData, FlowFunnel, WaitingItem } from "@/lib/dashboard/load";
+import { conversationHref } from "@/lib/inbox-link";
+import { RefreshButton } from "@/components/dashboard/refresh-button";
 
 const PERIOD_KEY = { today: "today", "7d": "d7", "30d": "d30" } as const;
 const PLATFORM_LABEL: Record<string, string> = {
@@ -15,46 +17,41 @@ const PLATFORM_LABEL: Record<string, string> = {
 };
 
 const card = "rounded-xl border border-border bg-card";
+const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+/**
+ * State colours come from the theme tokens (success, warning, destructive).
+ * They are used on borders, tints and icons only: as text on a white card
+ * the success and warning tones are too light to read, so the words stay in
+ * the foreground colour and always say what the colour means.
+ */
+const tone = {
+  warning: "border-l-2 border-l-warning bg-warning/10",
+  destructive: "border-l-2 border-l-destructive bg-destructive/10",
+};
 
-function Section({ id, title, hint, children }: { id: string; title: string; hint?: string; children: React.ReactNode }) {
+function Section({ id, title, hint, children, className }: {
+  id: string; title: string; hint?: string; children: React.ReactNode; className?: string;
+}) {
   return (
-    <section aria-labelledby={id}>
+    <section aria-labelledby={id} className={cn("flex flex-col", className)}>
       <h2 id={id} className="text-base font-semibold">{title}</h2>
       {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-      <div className="mt-3">{children}</div>
+      <div className="mt-3 flex-1">{children}</div>
     </section>
   );
 }
 
 function DeltaLine({ d, previous, t }: { d: Delta; previous: number; t: Translator }) {
-  const Icon = d.direction === "up" ? ArrowUp : d.direction === "down" ? ArrowDown : Minus;
+  const kind = deltaTone(d, previous);
+  if (kind === "none") return <p className="mt-2 text-xs text-muted-foreground">{t("delta.none")}</p>;
+  const Icon = kind === "up" ? ArrowUp : kind === "down" ? ArrowDown : Minus;
   const text =
-    d.direction === "flat"
-      ? t("delta.flat", { previous })
-      : d.pct === null
-        ? t("delta.new", { previous })
-        : t(d.direction === "up" ? "delta.up" : "delta.down", { pct: Math.abs(d.pct), previous });
+    kind === "flat" ? t("delta.flat", { previous }) : t(kind === "up" ? "delta.up" : "delta.down", { pct: Math.abs(d.pct ?? 0), previous });
   return (
-    <p className={cn("mt-2 flex items-center gap-1 text-xs", d.direction === "up" ? "text-green-600" : d.direction === "down" ? "text-red-600" : "text-muted-foreground")}>
-      <Icon className="h-3 w-3" aria-hidden />
+    <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
+      <Icon className={cn("h-3 w-3 shrink-0", kind === "up" && "text-success", kind === "down" && "text-destructive")} aria-hidden />
       {text}
     </p>
-  );
-}
-
-function Metric({ icon: Icon, label, value, hint, children }: {
-  icon: React.ComponentType<{ className?: string }>; label: string; value: string; hint?: string; children?: React.ReactNode;
-}) {
-  return (
-    <div className={cn(card, "p-5")}>
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Icon className="h-4 w-4" />
-        {label}
-      </div>
-      <p className="mt-2 text-3xl font-bold tabular-nums">{value}</p>
-      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-      {children}
-    </div>
   );
 }
 
@@ -66,9 +63,41 @@ function relative(iso: string, t: Translator, format: Formatter): string {
   return format.relative(-Math.floor(s / 86400), "day");
 }
 
+/** One person waiting with the window open: the whole row opens their conversation. */
+function ReachableRow({ w, showFlow, now, t }: { w: WaitingItem; showFlow: boolean; now: Date; t: Translator }) {
+  const name = w.name ?? t("someone");
+  const left = w.closesAt ? timeLeft(w.closesAt, now) : null;
+  const href = w.conversationId ? conversationHref(w.conversationId) : `/dashboard/contacts/${w.contactId}`;
+  return (
+    <li>
+      <Link
+        href={href}
+        aria-label={t(w.conversationId ? "act.openConversation" : "act.openContact", { name })}
+        className={cn(
+          "group flex h-full items-center gap-3 rounded-lg border border-border px-3 py-2.5 transition-colors hover:bg-accent",
+          focusRing,
+          w.closingSoon && tone.warning
+        )}
+      >
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{name}</p>
+          <p className="truncate text-xs text-muted-foreground">{[showFlow ? w.flow : null, w.stage].filter(Boolean).join(" · ") || w.flow}</p>
+        </div>
+        {left && (
+          <span className={cn("inline-flex shrink-0 items-center gap-1 text-xs tabular-nums", w.closingSoon ? "font-semibold" : "text-muted-foreground")}>
+            <Clock className={cn("h-3.5 w-3.5", w.closingSoon && "text-warning")} aria-hidden />
+            {t(left.unit === "hours" ? "act.closesInHours" : "act.closesInMinutes", { count: left.value })}
+          </span>
+        )}
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
+      </Link>
+    </li>
+  );
+}
+
 function FunnelCard({ f, t, format }: { f: FlowFunnel; t: Translator; format: Formatter }) {
   return (
-    <div className={cn(card, "p-5")}>
+    <div className={cn(card, "h-full p-5")}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">{f.name}</h3>
         <span className="text-xs text-muted-foreground">{t("funnel.people", { count: f.entrants })}</span>
@@ -102,246 +131,351 @@ function FunnelCard({ f, t, format }: { f: FlowFunnel; t: Translator; format: Fo
   );
 }
 
-const FEED_ICON: Record<FeedKind, { icon: React.ComponentType<{ className?: string }>; tone: string }> = {
-  lead: { icon: Phone, tone: "bg-green-100 text-green-600 dark:bg-green-900/30" },
-  new_person: { icon: UserPlus, tone: "bg-purple-100 text-purple-600 dark:bg-purple-900/30" },
-  message_failed: { icon: AlertTriangle, tone: "bg-red-100 text-red-600 dark:bg-red-900/30" },
-  field_invalid: { icon: AlertTriangle, tone: "bg-amber-100 text-amber-600 dark:bg-amber-900/30" },
-  broadcast_failed: { icon: Radio, tone: "bg-red-100 text-red-600 dark:bg-red-900/30" },
-};
-const FEED_TEXT: Record<FeedKind, string> = {
-  lead: "feed.lead", new_person: "feed.newPerson", message_failed: "feed.messageFailed",
-  field_invalid: "feed.fieldInvalid", broadcast_failed: "feed.broadcastFailed",
-};
+function HealthItem({ icon: Icon, severity, text, detail, children }: {
+  icon: React.ComponentType<{ className?: string }>; severity: keyof typeof tone; text: string; detail?: string; children?: React.ReactNode;
+}) {
+  return (
+    <li className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2.5 text-sm", tone[severity])}>
+      <Icon className={cn("h-4 w-4 shrink-0", severity === "destructive" ? "text-destructive" : "text-warning")} aria-hidden />
+      <span className="font-medium">{text}</span>
+      {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
+      <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">{children}</span>
+    </li>
+  );
+}
+
+function ActionLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link href={href} className={cn("inline-flex items-center gap-0.5 rounded text-sm font-medium text-primary hover:underline", focusRing)}>
+      {children}
+      <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+    </Link>
+  );
+}
 
 export async function DashboardHome({ data }: { data: DashboardData }) {
   const t = await getT("home");
   const format = await getFormatter();
   const { results: r, act, health: h } = data;
+  const now = new Date(data.to);
   const maxBar = Math.max(1, ...data.trend.map((p) => Math.max(p.leads, p.people)));
-  const healthy = h.messagesFailed === 0 && h.invalidAttempts === 0 && h.broadcastFailed === 0 && h.inactiveChannels === 0;
+  const showFlow = act.flowCount > 1;
+  const oneFunnel = data.funnels.length === 1;
+  const hasHealthIssue =
+    h.messagesFailed > 0 || h.invalidAttempts > 0 || h.broadcastBlocked + h.broadcastFailed > 0 || h.inactiveChannels > 0;
+
+  const origin = (
+    <Section id="sec-origin" title={t("sections.origin")} hint={t("origin.hint")} className="h-full">
+      {data.origins.length === 0 ? (
+        <p className={cn(card, "p-5 text-sm text-muted-foreground")}>{t("origin.empty")}</p>
+      ) : (
+        <div className={cn(card, "overflow-x-auto")}>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                <th scope="col" className="px-4 py-2.5 font-medium">{t("origin.colSource")}</th>
+                <th scope="col" className="w-px whitespace-nowrap px-3 py-2.5 text-right font-medium">{t("origin.colComments")}</th>
+                <th scope="col" className="w-px whitespace-nowrap px-3 py-2.5 text-right font-medium">{t("origin.colDms")}</th>
+                <th scope="col" className="w-px whitespace-nowrap px-4 py-2.5 text-right font-medium">{t("origin.colLeads")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border tabular-nums">
+              {data.origins.map((o) => (
+                <tr key={o.postId}>
+                  <th scope="row" className="px-4 py-2.5 text-left font-medium">
+                    {o.isLive ? t("origin.live") : t("origin.post")}
+                    <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">…{o.postId.slice(-6)}</span>
+                  </th>
+                  <td className="px-3 py-2.5 text-right">{o.comments}</td>
+                  <td className="px-3 py-2.5 text-right">{o.dms}</td>
+                  <td className="px-4 py-2.5 text-right font-semibold">{o.leads}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-4 py-4 sm:px-8 sm:py-6">
-        <div>
-          <h1 className="text-xl font-bold sm:text-2xl">{t("title")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-2.5 sm:px-8">
+        <h1 className="text-lg font-bold sm:text-xl">{t("title")}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            {t("updatedAt", { time: format.time(data.to, { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) })}
+          </span>
+          <RefreshButton label={t("refresh")} />
+          <nav aria-label={t("period.label")} className="inline-flex rounded-lg border border-border bg-card p-0.5">
+            {DASH_PERIODS.map((p) => (
+              <Link
+                key={p}
+                href={`/dashboard?period=${p}`}
+                aria-current={data.period === p ? "page" : undefined}
+                className={cn(
+                  "rounded-md px-3 py-1 text-sm font-medium transition-colors",
+                  focusRing,
+                  data.period === p ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {t(`period.${PERIOD_KEY[p]}`)}
+              </Link>
+            ))}
+          </nav>
         </div>
-        <nav aria-label={t("period.label")} className="inline-flex rounded-lg border border-border bg-card p-0.5">
-          {DASH_PERIODS.map((p) => (
-            <Link
-              key={p}
-              href={`/dashboard?period=${p}`}
-              aria-current={data.period === p ? "page" : undefined}
-              className={cn(
-                "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                data.period === p ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {t(`period.${PERIOD_KEY[p]}`)}
-            </Link>
-          ))}
-        </nav>
       </div>
 
-      <div className="flex-1 space-y-10 overflow-auto p-4 sm:p-8">
+      <div className="flex-1 space-y-8 overflow-auto p-4 sm:px-8 sm:py-6">
+        <p className="text-sm text-muted-foreground">{t("subtitle")}</p>
+
         {data.loadErrors.length > 0 && (
-          <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+          <p role="status" className={cn("rounded-lg px-3 py-2 text-sm", tone.warning)}>
             {t("loadWarning")}
           </p>
         )}
 
+        {/* ── Result: one number leads, the other two support it ── */}
         <Section id="sec-result" title={t("sections.result")}>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Metric icon={Target} label={t("results.leads")} value={format.number(r.leads.value)} hint={t("results.leadsHint")}>
+          <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr_1fr]">
+            <div className={cn(card, "p-5")}>
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Target className="h-4 w-4" aria-hidden />
+                {t("results.leads")}
+              </div>
+              <p className="mt-1 text-5xl font-bold tabular-nums tracking-tight">{format.number(r.leads.value)}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("results.leadsHint")}</p>
               <DeltaLine d={r.leads.delta} previous={r.leads.previous} t={t} />
-            </Metric>
-            <Metric
-              icon={Percent}
-              label={t("results.conversion")}
-              value={r.conversion.rate === null ? "—" : `${r.conversion.rate}%`}
-              hint={r.conversion.entrants > 0 ? t("results.conversionHint", { leads: r.conversion.leads, entrants: r.conversion.entrants }) : t("results.conversionEmpty")}
-            >
+            </div>
+            <div className={cn(card, "p-5")}>
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Percent className="h-4 w-4" aria-hidden />
+                {t("results.conversion")}
+              </div>
+              <p className="mt-2 text-2xl font-semibold tabular-nums">{r.conversion.rate === null ? "—" : `${r.conversion.rate}%`}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {r.conversion.entrants > 0 ? t("results.conversionHint", { leads: r.conversion.leads, entrants: r.conversion.entrants }) : t("results.conversionEmpty")}
+              </p>
               {r.conversion.previousRate !== null && (
                 <p className="mt-2 text-xs text-muted-foreground">{t("results.conversionPrev", { rate: r.conversion.previousRate })}</p>
               )}
-            </Metric>
-            <Metric icon={Users} label={t("results.people")} value={format.number(r.people.value)} hint={t("results.peopleHint")}>
+            </div>
+            <div className={cn(card, "p-5")}>
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Users className="h-4 w-4" aria-hidden />
+                {t("results.people")}
+              </div>
+              <p className="mt-2 text-2xl font-semibold tabular-nums">{format.number(r.people.value)}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("results.peopleHint")}</p>
               <DeltaLine d={r.people.delta} previous={r.people.previous} t={t} />
               {r.people.importedIgnored > 0 && (
                 <p className="mt-1 text-xs text-muted-foreground">{t("results.imported", { count: r.people.importedIgnored })}</p>
               )}
-            </Metric>
+            </div>
           </div>
         </Section>
 
+        {/* ── Act now: one list, who can still be reached first ── */}
         <Section id="sec-act" title={t("sections.act")}>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className={cn(card, "p-5")}>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Hourglass className="h-4 w-4" />
-                {t("act.waiting")}
-              </div>
-              <p className="mt-2 text-3xl font-bold tabular-nums">{format.number(act.waitingTotal)}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t("act.waitingHint")}</p>
-              {act.waiting.length === 0 ? (
-                <p className="mt-4 text-sm text-muted-foreground">{t("act.waitingNone")}</p>
-              ) : (
-                <ul className="mt-4 divide-y divide-border">
-                  {act.waiting.map((w) => (
-                    <li key={w.contactId} className="flex items-center justify-between gap-3 py-2 text-sm">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{w.name ?? t("feed.someone")}</p>
-                        <p className="truncate text-xs text-muted-foreground">{[w.flow, w.stage].filter(Boolean).join(" · ")}</p>
-                      </div>
-                      <span className="shrink-0 text-xs text-muted-foreground">{relative(w.since, t, format)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {act.waitingTotal > act.waiting.length && (
-                <p className="mt-2 text-xs text-muted-foreground">{t("act.waitingMore", { count: act.waitingTotal - act.waiting.length })}</p>
-              )}
-            </div>
-
-            <div className={cn(card, "p-5")}>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Timer className="h-4 w-4" />
-                {t("act.windows")}
-              </div>
-              <p className="mt-2 text-3xl font-bold tabular-nums">{format.number(act.windows.open)}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t("act.windowsHint")}</p>
-              {act.windows.open === 0 ? (
-                <p className="mt-4 text-sm text-muted-foreground">{t("act.windowsNone")}</p>
-              ) : (
-                <>
-                  <p className={cn("mt-4 text-sm font-medium", act.windows.closingSoon > 0 && "text-amber-600")}>
-                    {t("act.windowsClosing", { count: act.windows.closingSoon })}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {Object.entries(act.windows.byPlatform).map(([p, n]) => `${PLATFORM_LABEL[p] ?? p}: ${n}`).join(" · ")}
-                  </p>
-                </>
-              )}
-              <Link href="/dashboard/inbox" className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
-                <MessageSquare className="h-4 w-4" />
-                {t("act.openInbox")}
-              </Link>
-            </div>
-          </div>
-        </Section>
-
-        <Section id="sec-funnel" title={t("sections.funnel")}>
-          {data.funnels.length === 0 ? (
-            <p className={cn(card, "p-5 text-sm text-muted-foreground")}>{t("funnel.empty")}</p>
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {data.funnels.map((f) => <FunnelCard key={f.flowId} f={f} t={t} format={format} />)}
-            </div>
-          )}
-        </Section>
-
-        <Section id="sec-origin" title={t("sections.origin")} hint={t("origin.hint")}>
-          {data.origins.length === 0 ? (
-            <p className={cn(card, "p-5 text-sm text-muted-foreground")}>{t("origin.empty")}</p>
-          ) : (
-            <div className={cn(card, "overflow-x-auto")}>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                    <th className="px-4 py-2.5 font-medium">{t("origin.colSource")}</th>
-                    <th className="px-4 py-2.5 text-right font-medium">{t("origin.colComments")}</th>
-                    <th className="px-4 py-2.5 text-right font-medium">{t("origin.colDms")}</th>
-                    <th className="px-4 py-2.5 text-right font-medium">{t("origin.colLeads")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border tabular-nums">
-                  {data.origins.map((o) => (
-                    <tr key={o.postId}>
-                      <td className="px-4 py-2.5">
-                        <span className="font-medium">{o.isLive ? t("origin.live") : t("origin.post")}</span>
-                        <span className="ml-2 font-mono text-xs text-muted-foreground">…{o.postId.slice(-6)}</span>
-                      </td>
-                      <td className="px-4 py-2.5 text-right">{o.comments}</td>
-                      <td className="px-4 py-2.5 text-right">{o.dms}</td>
-                      <td className="px-4 py-2.5 text-right font-semibold">{o.leads}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Section>
-
-        <Section id="sec-health" title={t("sections.health")} hint={healthy ? t("health.ok") : undefined}>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Metric icon={AlertTriangle} label={t("health.messagesFailed")} value={format.number(h.messagesFailed)}
-              hint={t("health.messagesFailedHint", { previous: h.previousMessagesFailed })} />
-            <Metric icon={Phone} label={t("health.invalid")} value={format.number(h.invalidAttempts)}
-              hint={t("health.invalidHint", { people: h.invalidPeople })} />
-            <Metric icon={Radio} label={t("health.broadcasts")} value={format.number(h.broadcastBlocked + h.broadcastFailed)}
-              hint={t("health.broadcastsHint", { blocked: h.broadcastBlocked, failed: h.broadcastFailed })}>
-              {h.blockedReasons.length > 0 && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {h.blockedReasons.map((x) => `${t(`reasons.${x.reason}`)}: ${x.count}`).join(" · ")}
+          <div className={cn(card, "p-5")}>
+            <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+              <div>
+                <p className="flex items-baseline gap-2">
+                  <span className="text-3xl font-bold tabular-nums">{format.number(act.reachableTotal)}</span>
+                  <span className="text-sm font-medium">{t("act.reachable")}</span>
                 </p>
-              )}
-            </Metric>
-            <Metric icon={Plug} label={t("health.channels")} value={format.number(h.inactiveChannels)} hint={t("health.channelsHint")}>
-              {h.optOuts > 0 && <p className="mt-1 text-xs text-muted-foreground">{t("health.optOuts", { count: h.optOuts })}</p>}
-            </Metric>
+                <p className="mt-1 max-w-prose text-xs text-muted-foreground">{t("act.reachableHint")}</p>
+              </div>
+              <div className="flex flex-col items-start gap-1.5 text-xs sm:items-end">
+                {act.closingSoon > 0 && (
+                  <span className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-1 font-semibold", tone.warning)}>
+                    <Clock className="h-3.5 w-3.5 text-warning" aria-hidden />
+                    {t("act.closingSoon", { count: act.closingSoon })}
+                  </span>
+                )}
+                <span className="text-muted-foreground">
+                  {t("act.windowsTotal", { count: act.windows.open })}
+                  {Object.keys(act.windows.byPlatform).length > 0 &&
+                    ` (${Object.entries(act.windows.byPlatform).map(([p, n]) => `${PLATFORM_LABEL[p] ?? p} ${n}`).join(" · ")})`}
+                </span>
+                <Link href="/dashboard/inbox" className={cn("inline-flex items-center gap-1.5 rounded text-sm font-medium text-primary hover:underline", focusRing)}>
+                  <MessageSquare className="h-4 w-4" aria-hidden />
+                  {t("act.openInbox")}
+                </Link>
+              </div>
+            </div>
+
+            {act.reachable.length === 0 ? (
+              <p className="mt-4 text-sm text-muted-foreground">{t("act.none")}</p>
+            ) : (
+              <ul className="mt-4 grid gap-2 md:grid-cols-2">
+                {act.reachable.map((w) => <ReachableRow key={w.sessionId} w={w} showFlow={showFlow} now={now} t={t} />)}
+              </ul>
+            )}
+            {act.reachableTotal > act.reachable.length && (
+              <p className="mt-2 text-xs text-muted-foreground">{t("act.more", { count: act.reachableTotal - act.reachable.length })}</p>
+            )}
+
+            {act.closedTotal > 0 && (
+              <details className="group mt-4 border-t border-border pt-3">
+                <summary className={cn("flex cursor-pointer list-none items-center gap-2 rounded text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden", focusRing)}>
+                  <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
+                  <span>{t("act.closed", { count: act.closedTotal })}</span>
+                  <span className="font-medium text-primary">{t("act.seeAll")}</span>
+                </summary>
+                <p className="mt-2 text-xs text-muted-foreground">{t("act.closedHint")}</p>
+                <ul className="mt-2 grid gap-x-6 md:grid-cols-2">
+                  {act.closed.map((w) => {
+                    const name = w.name ?? t("someone");
+                    return (
+                      <li key={w.sessionId} className="border-t border-border">
+                        <Link
+                          href={`/dashboard/contacts/${w.contactId}`}
+                          aria-label={t("act.openContact", { name })}
+                          className={cn("flex items-center justify-between gap-3 rounded py-2 text-sm hover:text-primary", focusRing)}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium">{name}</span>
+                            <span className="block truncate text-xs text-muted-foreground">{[showFlow ? w.flow : null, w.stage].filter(Boolean).join(" · ") || w.flow}</span>
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground">{t("act.waitingSince", { time: relative(w.since, t, format) })}</span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {act.closedTotal > act.closed.length && (
+                  <p className="mt-2 text-xs text-muted-foreground">{t("act.closedMore", { count: act.closedTotal - act.closed.length })}</p>
+                )}
+              </details>
+            )}
           </div>
         </Section>
 
-        <div className="grid gap-10 lg:grid-cols-5">
-          <div className="lg:col-span-3">
-            <Section id="sec-trend" title={t("sections.trend")} hint={t("trend.hint")}>
-              <div className={cn(card, "p-5")}>
-                <div className="mb-3 flex gap-4 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-primary" />{t("trend.leads")}</span>
-                  <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-muted-foreground/40" />{t("trend.people")}</span>
-                </div>
-                <div className="flex h-40 items-end gap-1" role="img" aria-label={t("trend.aria", {
-                  leads: data.trend.reduce((n, p) => n + p.leads, 0), people: data.trend.reduce((n, p) => n + p.people, 0), days: data.trend.length,
-                })}>
-                  {data.trend.map((p) => (
-                    <div key={p.day} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${p.day.slice(8)}/${p.day.slice(5, 7)} · ${t("trend.leads")}: ${p.leads} · ${t("trend.people")}: ${p.people}`}>
-                      <div className="flex h-full items-end justify-center gap-px">
-                        <div className="w-1/2 rounded-t-sm bg-primary" style={{ height: `${(p.leads / maxBar) * 100}%`, minHeight: p.leads ? 2 : 0 }} />
-                        <div className="w-1/2 rounded-t-sm bg-muted-foreground/40" style={{ height: `${(p.people / maxBar) * 100}%`, minHeight: p.people ? 2 : 0 }} />
-                      </div>
-                    </div>
+        {/* ── Health: one line when all is well, only the problems otherwise ── */}
+        <Section id="sec-health" title={t("sections.health")}>
+          {!hasHealthIssue ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <CheckCircle2 className="h-4 w-4 text-success" aria-hidden />
+              {t("health.ok")}
+              {h.optOuts > 0 && <span>· {t("health.optOuts", { count: h.optOuts })}</span>}
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {h.messagesFailed > 0 && (
+                <HealthItem icon={AlertTriangle} severity="destructive" text={t("health.messagesFailed", { count: h.messagesFailed })}
+                  detail={t("health.messagesFailedPrev", { previous: h.previousMessagesFailed })}>
+                  {h.recentFailures.map((f) => (
+                    <ActionLink key={`${f.contactId}-${f.at}`} href={`/dashboard/contacts/${f.contactId}`}>
+                      {t("health.openContact", { name: f.name ?? t("someone") })}
+                    </ActionLink>
                   ))}
-                </div>
-                <div className="mt-2 flex justify-between text-[11px] text-muted-foreground">
-                  <span>{data.trend[0] ? `${data.trend[0].day.slice(8)}/${data.trend[0].day.slice(5, 7)}` : ""}</span>
-                  <span>{data.trend.length ? `${data.trend[data.trend.length - 1].day.slice(8)}/${data.trend[data.trend.length - 1].day.slice(5, 7)}` : ""}</span>
-                </div>
-              </div>
-            </Section>
-          </div>
+                </HealthItem>
+              )}
+              {h.inactiveChannels > 0 && (
+                <HealthItem icon={Plug} severity="destructive" text={t("health.channels", { count: h.inactiveChannels })}>
+                  <ActionLink href="/dashboard/channels">{t("health.openChannels")}</ActionLink>
+                </HealthItem>
+              )}
+              {h.broadcastBlocked + h.broadcastFailed > 0 && (
+                <HealthItem icon={Radio} severity={h.broadcastFailed > 0 ? "destructive" : "warning"}
+                  text={t("health.broadcasts", { blocked: h.broadcastBlocked, failed: h.broadcastFailed })}
+                  detail={h.blockedReasons.map((x) => `${t(`reasons.${x.reason}`)}: ${x.count}`).join(" · ") || undefined}>
+                  <ActionLink href="/dashboard/broadcasts">{t("health.openBroadcasts")}</ActionLink>
+                </HealthItem>
+              )}
+              {h.invalidAttempts > 0 && (
+                <HealthItem icon={Phone} severity="warning" text={t("health.invalid", { count: h.invalidAttempts, people: h.invalidPeople })}>
+                  {h.invalidFlowId && <ActionLink href={`/dashboard/flows/${h.invalidFlowId}`}>{t("health.openFlow")}</ActionLink>}
+                </HealthItem>
+              )}
+              {h.optOuts > 0 && <li className="px-3 text-xs text-muted-foreground">{t("health.optOuts", { count: h.optOuts })}</li>}
+            </ul>
+          )}
+        </Section>
 
-          <div className="lg:col-span-2">
-            <Section id="sec-feed" title={t("sections.feed")}>
-              {data.feed.length === 0 ? (
-                <p className={cn(card, "p-5 text-sm text-muted-foreground")}>{t("feed.empty")}</p>
+        {/* ── Funnel and origin: side by side while there is a single flow ── */}
+        {oneFunnel ? (
+          <div className="grid gap-8 lg:grid-cols-2">
+            <Section id="sec-funnel" title={t("sections.funnel")} className="h-full">
+              <FunnelCard f={data.funnels[0]} t={t} format={format} />
+            </Section>
+            {origin}
+          </div>
+        ) : (
+          <>
+            <Section id="sec-funnel" title={t("sections.funnel")}>
+              {data.funnels.length === 0 ? (
+                <p className={cn(card, "p-5 text-sm text-muted-foreground")}>{t("funnel.empty")}</p>
               ) : (
-                <ul className={cn(card, "divide-y divide-border")}>
-                  {data.feed.map((item, i) => {
-                    const { icon: Icon, tone } = FEED_ICON[item.kind];
+                <div className={cn("grid gap-4 lg:grid-cols-2", data.funnels.length > 2 && "xl:grid-cols-3")}>
+                  {data.funnels.map((f) => <FunnelCard key={f.flowId} f={f} t={t} format={format} />)}
+                </div>
+              )}
+            </Section>
+            <div className="max-w-3xl">{origin}</div>
+          </>
+        )}
+
+        {/* ── Trend and latest leads: same height ── */}
+        <div className="grid gap-8 lg:grid-cols-5">
+          <Section id="sec-trend" title={t("sections.trend")} hint={t("trend.hint")} className="lg:col-span-3">
+            <div className={cn(card, "flex h-full min-h-56 flex-col p-5")}>
+              <div className="mb-3 flex gap-4 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-primary" />{t("trend.leads")}</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-muted-foreground/40" />{t("trend.people")}</span>
+              </div>
+              <div className="flex min-h-32 flex-1 items-end gap-1 border-b border-border" role="img" aria-label={t("trend.aria", {
+                leads: data.trend.reduce((n, p) => n + p.leads, 0), people: data.trend.reduce((n, p) => n + p.people, 0), days: data.trend.length,
+              })}>
+                {data.trend.map((p) => (
+                  <div key={p.day} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${p.day.slice(8)}/${p.day.slice(5, 7)} · ${t("trend.leads")}: ${p.leads} · ${t("trend.people")}: ${p.people}`}>
+                    <div className="flex h-full items-end justify-center gap-px">
+                      <div className="w-1/2 rounded-t-sm bg-primary" style={{ height: `${(p.leads / maxBar) * 100}%`, minHeight: p.leads ? 2 : 0 }} />
+                      <div className="w-1/2 rounded-t-sm bg-muted-foreground/40" style={{ height: `${(p.people / maxBar) * 100}%`, minHeight: p.people ? 2 : 0 }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 flex justify-between text-[11px] text-muted-foreground">
+                <span>{data.trend[0] ? `${data.trend[0].day.slice(8)}/${data.trend[0].day.slice(5, 7)}` : ""}</span>
+                <span>{data.trend.length ? `${data.trend[data.trend.length - 1].day.slice(8)}/${data.trend[data.trend.length - 1].day.slice(5, 7)}` : ""}</span>
+              </div>
+            </div>
+          </Section>
+
+          <Section id="sec-leads" title={t("sections.leads")} hint={t("results.leadsHint")} className="lg:col-span-2">
+            <div className={cn(card, "flex h-full flex-col")}>
+              {data.latestLeads.length === 0 ? (
+                <p className="p-5 text-sm text-muted-foreground">{t("leads.empty")}</p>
+              ) : (
+                <ul className="flex-1 divide-y divide-border">
+                  {data.latestLeads.map((l) => {
+                    const name = l.name ?? t("someone");
                     return (
-                      <li key={`${item.kind}-${item.at}-${i}`} className="flex items-center gap-3 px-4 py-2.5">
-                        <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-lg", tone)}><Icon className="h-3.5 w-3.5" /></span>
-                        <span className="min-w-0 flex-1 truncate text-sm">{t(FEED_TEXT[item.kind], { name: item.contactName ?? t("feed.someone") })}</span>
-                        <span className="shrink-0 text-xs text-muted-foreground">{relative(item.at, t, format)}</span>
+                      <li key={l.contactId}>
+                        <Link
+                          href={`/dashboard/contacts/${l.contactId}`}
+                          aria-label={t("leads.open", { name })}
+                          className={cn("flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent", focusRing)}
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">{name}</span>
+                            {l.flow && <span className="block truncate text-xs text-muted-foreground">{l.flow}</span>}
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground">{relative(l.at, t, format)}</span>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                        </Link>
                       </li>
                     );
                   })}
                 </ul>
               )}
-            </Section>
-          </div>
+              <div className="border-t border-border px-4 py-2.5">
+                <ActionLink href="/dashboard/contacts">{t("leads.seeAll")}</ActionLink>
+              </div>
+            </div>
+          </Section>
         </div>
       </div>
     </div>
