@@ -19,12 +19,17 @@ type Message = Database["public"]["Tables"]["messages"]["Row"];
 export function InboxView({
   conversations,
   workspaceId,
+  initialConversationId = null,
 }: {
   conversations: Conversation[];
   workspaceId: string;
+  /** Conversation to open on load (from a `?conversation=` link). */
+  initialConversationId?: string | null;
 }) {
   const router = useRouter();
-  const [selected, setSelected] = useState<Conversation | null>(null);
+  const [selected, setSelected] = useState<Conversation | null>(
+    () => conversations.find((c) => c.id === initialConversationId) ?? null
+  );
   const t = useT("inbox");
   const [messages, setMessages] = useState<Message[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);

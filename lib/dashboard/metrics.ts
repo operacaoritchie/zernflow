@@ -81,6 +81,14 @@ export function delta(current: number, previous: number): Delta {
   return { pct: Math.round(((current - previous) / previous) * 100), direction: current > previous ? "up" : "down" };
 }
 
+/**
+ * How a comparison should read. With nothing in the previous period there is
+ * no base: "from 0 to 4" is not a rise worth a green arrow, it is just new data.
+ */
+export function deltaTone(d: Delta, previous: number): "up" | "down" | "flat" | "none" {
+  return previous === 0 ? "none" : d.direction;
+}
+
 export function percent(part: number, whole: number): number | null {
   return whole > 0 ? Math.round((part / whole) * 100) : null;
 }
@@ -225,18 +233,103 @@ export function windowStats(
   return out;
 }
 
-// ── Business feed ────────────────────────────────────────────────────────────
+// ── Act now: who is waiting and can still be reached ─────────────────────────
 
-export type FeedKind = "lead" | "new_person" | "message_failed" | "field_invalid" | "broadcast_failed";
-
-export interface FeedItem {
-  kind: FeedKind;
-  at: string;
-  contactName: string | null;
+export interface WaitingSession {
+  sessionId: string;
+  contactId: string;
+  channelId?: string | null;
+  /** When the flow started waiting for this person. */
+  since: string;
 }
 
-export function mergeFeed(items: FeedItem[], limit = 15): FeedItem[] {
-  return [...items].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, limit);
+export interface ConversationRef {
+  id: string;
+  contact_id: string;
+  channel_id?: string | null;
+  platform: string;
+  last_inbound_at: string | null;
+}
+
+export interface RankedWaiting<T> {
+  item: T;
+  conversationId: string | null;
+  platform: string | null;
+  /** When the 24h window closes; null when it is closed or unknown. */
+  closesAt: string | null;
+  closingSoon: boolean;
+}
+
+/**
+ * Splits the people a flow is waiting for into those who can still get a free
+ * message (24h since they last wrote) and those who cannot. Reachable people
+ * come ordered by whose window closes first; the rest by who waited least.
+ * A person without a conversation, or whose last message is unknown, counts as
+ * not reachable: the panel should not promise an action that may be refused.
+ */
+export function prioritizeWaiting<T extends WaitingSession>(
+  sessions: T[],
+  conversations: ConversationRef[],
+  now: Date,
+  closingWithinHours = 6
+): { reachable: RankedWaiting<T>[]; closed: RankedWaiting<T>[]; closingSoon: number } {
+  const byContact = new Map<string, ConversationRef[]>();
+  for (const c of conversations) byContact.set(c.contact_id, [...(byContact.get(c.contact_id) ?? []), c]);
+  const newest = (list: ConversationRef[]) =>
+    [...list].sort((a, b) => (b.last_inbound_at ?? "").localeCompare(a.last_inbound_at ?? ""))[0] ?? null;
+
+  const reachable: RankedWaiting<T>[] = [];
+  const closed: RankedWaiting<T>[] = [];
+  for (const item of sessions) {
+    const mine = byContact.get(item.contactId) ?? [];
+    const sameChannel = mine.filter((c) => item.channelId && c.channel_id === item.channelId);
+    const conv = newest(sameChannel.length ? sameChannel : mine);
+    const last = conv?.last_inbound_at ? new Date(conv.last_inbound_at).getTime() : NaN;
+    const msLeft = last + DAY - now.getTime();
+    const base = { item, conversationId: conv?.id ?? null, platform: conv?.platform ?? null };
+    if (Number.isFinite(msLeft) && msLeft > 0) {
+      reachable.push({ ...base, closesAt: new Date(last + DAY).toISOString(), closingSoon: msLeft <= closingWithinHours * HOUR });
+    } else {
+      closed.push({ ...base, closesAt: null, closingSoon: false });
+    }
+  }
+  reachable.sort((a, b) => a.closesAt!.localeCompare(b.closesAt!));
+  closed.sort((a, b) => new Date(b.item.since).getTime() - new Date(a.item.since).getTime());
+  return { reachable, closed, closingSoon: reachable.filter((r) => r.closingSoon).length };
+}
+
+/** Time until a window closes, as people say it: "3h", or minutes in the last hour. */
+export function timeLeft(closesAt: string, now: Date): { unit: "hours" | "minutes"; value: number } {
+  const ms = new Date(closesAt).getTime() - now.getTime();
+  if (ms <= 0) return { unit: "minutes", value: 0 };
+  if (ms < HOUR) return { unit: "minutes", value: Math.max(1, Math.floor(ms / MIN)) };
+  return { unit: "hours", value: Math.floor(ms / HOUR) };
+}
+
+// ── Latest leads ─────────────────────────────────────────────────────────────
+
+export interface LatestLead {
+  contactId: string;
+  at: string;
+  /** Flow the person was in when the phone was saved; null when unknown. */
+  flowId: string | null;
+}
+
+export function latestLeads(
+  leadAt: Map<string, string>,
+  sessions: Array<{ contact_id: string; flow_id: string; created_at: string }>,
+  limit = 8
+): LatestLead[] {
+  const time = (iso: string) => new Date(iso).getTime();
+  return Array.from(leadAt.entries())
+    .sort((a, b) => time(b[1]) - time(a[1]))
+    .slice(0, limit)
+    .map(([contactId, at]) => {
+      const before = sessions
+        .filter((s) => s.contact_id === contactId && time(s.created_at) <= time(at))
+        .sort((a, b) => time(b.created_at) - time(a.created_at))[0];
+      return { contactId, at, flowId: before?.flow_id ?? null };
+    });
 }
 
 // ── Flow stages ──────────────────────────────────────────────────────────────

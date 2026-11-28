@@ -876,6 +876,9 @@
     "title": "Home",
     "subtitle": "What the operation brought in and what needs you now",
     "justNow": "just now",
+    "someone": "someone",
+    "updatedAt": "Updated at {time}",
+    "refresh": "Refresh",
     "loadWarning": "Some numbers did not load. Refresh the page to try again.",
     "period": {
       "label": "Period",
@@ -890,7 +893,7 @@
       "origin": "Source",
       "health": "Health",
       "trend": "Trend",
-      "feed": "Business activity"
+      "leads": "Latest leads"
     },
     "results": {
       "leads": "Leads captured",
@@ -906,19 +909,35 @@
     "delta": {
       "up": "{pct}% more than the previous period ({previous})",
       "down": "{pct}% less than the previous period ({previous})",
-      "new": "New: the previous period had {previous}",
-      "flat": "Same as the previous period ({previous})"
+      "flat": "Same as the previous period ({previous})",
+      "none": "No previous period to compare"
     },
     "act": {
-      "waiting": "Waiting for a reply",
-      "waitingHint": "People in the middle of a flow, waiting for their answer",
-      "waitingNone": "Nobody is waiting for a reply right now.",
-      "waitingMore": "and {count} more",
-      "windows": "Open 24h windows",
-      "windowsHint": "Who you can still reach with a free-form message",
-      "windowsNone": "No open window right now.",
-      "windowsClosing": "{count} close within the next 6 hours",
-      "openInbox": "Open inbox"
+      "reachable": "Waiting with the window open",
+      "reachableHint": "People in the middle of a flow you can still reach with a free message. Whoever closes first comes first.",
+      "closingSoon": {
+        "one": "{count} closes within 6 hours",
+        "other": "{count} close within 6 hours"
+      },
+      "windowsTotal": {
+        "one": "{count} open 24h window in total",
+        "other": "{count} open 24h windows in total"
+      },
+      "openInbox": "Open inbox",
+      "none": "Nobody with an open window is waiting for a reply right now.",
+      "closesInHours": "closes in {count}h",
+      "closesInMinutes": "closes in {count} min",
+      "more": "and {count} more in the inbox",
+      "closed": {
+        "one": "{count} waiting with the 24h window closed",
+        "other": "{count} waiting with the 24h window closed"
+      },
+      "closedHint": "A free message can no longer be sent: the person has to write again.",
+      "closedMore": "and {count} more",
+      "seeAll": "see all",
+      "waitingSince": "waiting since {time}",
+      "openConversation": "Open the conversation with {name}",
+      "openContact": "Open the contact {name}"
     },
     "funnel": {
       "entered": "Entered the flow",
@@ -939,16 +958,26 @@
       "empty": "No comment triggered a flow in this period."
     },
     "health": {
-      "ok": "All good: no failures in this period.",
-      "messagesFailed": "Failed sends",
-      "messagesFailedHint": "{previous} in the previous period",
-      "invalid": "Invalid answers",
-      "invalidHint": "{people} people typed something the flow rejected",
-      "broadcasts": "Broadcasts",
-      "broadcastsHint": "{blocked} blocked · {failed} failed",
-      "channels": "Inactive channels",
-      "channelsHint": "Connections that need to be redone",
-      "optOuts": "{count} asked to opt out in this period"
+      "ok": "All good: no failures in the period.",
+      "messagesFailed": {
+        "one": "{count} failed send",
+        "other": "{count} failed sends"
+      },
+      "messagesFailedPrev": "{previous} in the previous period",
+      "openContact": "Open {name}",
+      "invalid": {
+        "one": "{count} invalid answer ({people} people)",
+        "other": "{count} invalid answers ({people} people)"
+      },
+      "openFlow": "View the flow",
+      "broadcasts": "Broadcasts: {blocked} blocked · {failed} failed",
+      "openBroadcasts": "View broadcasts",
+      "channels": {
+        "one": "{count} inactive channel",
+        "other": "{count} inactive channels"
+      },
+      "openChannels": "Reconnect",
+      "optOuts": "{count} opted out in the period"
     },
     "reasons": {
       "unsubscribed": "unsubscribed",
@@ -968,14 +997,10 @@
       "people": "New people",
       "aria": "{leads} leads and {people} new people in the last {days} days"
     },
-    "feed": {
-      "someone": "someone",
-      "empty": "Nothing new yet.",
-      "lead": "{name} left their phone",
-      "newPerson": "{name} came in",
-      "messageFailed": "Failed to send a message to {name}",
-      "fieldInvalid": "{name} typed an invalid answer",
-      "broadcastFailed": "Broadcast failed"
+    "leads": {
+      "empty": "No leads yet.",
+      "seeAll": "See all contacts",
+      "open": "Open the contact {name}"
     }
   },
   "inbox": {
