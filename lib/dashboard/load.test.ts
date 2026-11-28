@@ -65,6 +65,14 @@ const tables = (): Record<string, Row[]> => ({
     { id: "s3", channel_id: "ch1", contact_id: "c3", flow_id: "fl1", status: "active", waiting_for_input: true, current_node_id: "w2", created_at: "2026-11-26T10:00:00Z", updated_at: "2026-11-26T12:00:00Z" },
     { id: "s4", channel_id: "ch1", contact_id: "c4", flow_id: "fl1", status: "active", waiting_for_input: true, current_node_id: "w1", created_at: "2026-11-26T10:00:00Z", updated_at: "2026-11-27T12:00:00Z" },
     { contact_id: "old", flow_id: "fl1", status: "completed", created_at: "2026-11-18T10:00:00Z" },
+    // Bia came back today: the name she gave yesterday must not count again for "today"
+    { contact_id: "c2", flow_id: "fl1", status: "completed", created_at: "2026-11-28T12:00:00Z" },
+    // another workspace's flow: must never enter this panel
+    { id: "sx", channel_id: "chx", contact_id: "zz", flow_id: "other-flow", status: "active", waiting_for_input: true, current_node_id: "w1", created_at: "2026-11-28T09:00:00Z", updated_at: "2026-11-28T09:00:00Z" },
+  ],
+  send_attempts: [
+    { workspace_id: W, contact_id: "old", decision: "sent", kind: "template" },
+    { workspace_id: W, contact_id: "c1", decision: "skipped", kind: "template" },
   ],
   contact_custom_fields: [
     { contact_id: "c1", field_id: "f-nome", value: "Ana", updated_at: "2026-11-28T10:05:00Z" },
@@ -121,6 +129,12 @@ describe("loadDashboard", () => {
     expect(d.act.windows).toEqual({ open: 2, closingSoon: 1, byPlatform: { instagram: 2 } });
 
     expect(d.origins).toEqual([{ postId: "p1", isLive: true, comments: 2, dms: 2, leads: 1, people: 2, leadPct: 50, caption: null, permalink: null }]);
+    // Ana left the phone 6 minutes after entering
+    expect(f.medianMsToLead).toBe(6 * 60_000);
+    expect(f.stages.map((s) => s.pctOfPrevious)).toEqual([null, 75, 33]);
+    expect(f.stages.map((s) => s.biggestDrop)).toEqual([false, false, true]);
+    // the only lead of the period has no WhatsApp conversation and no accepted send
+    expect(d.afterLead).toEqual({ total: 1, contacted: 0, uncontacted: 1 });
     expect(d.health.messagesFailed).toBe(1);
     expect(d.health.invalidAttempts).toBe(1);
     expect(d.health.inactiveChannels).toBe(1);
@@ -133,6 +147,13 @@ describe("loadDashboard", () => {
       { contactId: "old", name: "Antigo", flow: "CURSO", at: "2026-11-18T10:05:00Z" },
     ]);
     expect("feed" in d).toBe(false);
+  });
+
+  it("counts a field only when it was saved after the person entered in the period", async () => {
+    const d = await loadDashboard(fakeDb(tables()), W, "today", "Entraram", NOW);
+    // today: Ana (entered and left name + phone) and Bia (came back; her name is from yesterday)
+    expect(d.results.conversion).toEqual({ rate: 50, previousRate: null, leads: 1, entrants: 2 });
+    expect(d.funnels[0].stages.map((s) => [s.label, s.reached])).toEqual([["Entraram", 2], ["Nome (vaga)", 1], ["Telefone (vaga)", 1]]);
   });
 
   it("reports a failed query instead of throwing", async () => {

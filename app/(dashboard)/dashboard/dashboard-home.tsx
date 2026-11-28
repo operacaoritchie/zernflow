@@ -1,12 +1,12 @@
 import Link from "next/link";
 import {
   AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronRight, Clock, ExternalLink, MessageSquare, Minus, Percent, Phone, Plug,
-  Radio, Target, Users,
+  Radio, Target, TrendingDown, Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getFormatter, getT } from "@/lib/i18n/server";
 import type { Formatter, Translator } from "@/lib/i18n/translator";
-import { DASH_PERIODS, deltaTone, labelStep, timeLeft, type DayPoint, type Delta } from "@/lib/dashboard/metrics";
+import { DASH_PERIODS, deltaTone, durationParts, labelStep, timeLeft, type DayPoint, type Delta } from "@/lib/dashboard/metrics";
 import type { DashboardData, FlowFunnel, WaitingItem } from "@/lib/dashboard/load";
 import { conversationHref } from "@/lib/inbox-link";
 import { RefreshButton } from "@/components/dashboard/refresh-button";
@@ -96,18 +96,33 @@ function ReachableRow({ w, showFlow, now, t }: { w: WaitingItem; showFlow: boole
 }
 
 function FunnelCard({ f, t, format }: { f: FlowFunnel; t: Translator; format: Formatter }) {
+  const time = f.medianMsToLead === null ? null : durationParts(f.medianMsToLead);
   return (
     <div className={cn(card, "h-full p-5")}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">{f.name}</h3>
         <span className="text-xs text-muted-foreground">{t("funnel.people", { count: f.entrants })}</span>
       </div>
+      {time && (
+        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Clock className="h-3.5 w-3.5" aria-hidden />
+          {t("funnel.timeToLead", { time: t(`duration.${time.kind}`, { hours: time.hours, minutes: time.minutes }) })}
+        </p>
+      )}
       <ol className="mt-4 space-y-4">
         {f.stages.map((s, i) => (
-          <li key={`${s.label}-${i}`}>
+          <li key={`${s.label}-${i}`} className={cn(s.biggestDrop && "-mx-2 rounded-lg px-2 py-2", s.biggestDrop && tone.warning)}>
             <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="font-medium">{s.label}</span>
-              <span className="tabular-nums">
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 font-medium">
+                {s.label}
+                {s.biggestDrop && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold">
+                    <TrendingDown className="h-3.5 w-3.5 text-warning" aria-hidden />
+                    {t("funnel.biggestDrop")}
+                  </span>
+                )}
+              </span>
+              <span className="shrink-0 tabular-nums">
                 <strong>{format.number(s.reached)}</strong>
                 {s.pctOfEntrants !== null && <span className="ml-1 text-xs text-muted-foreground">{s.pctOfEntrants}%</span>}
               </span>
@@ -115,9 +130,10 @@ function FunnelCard({ f, t, format }: { f: FlowFunnel; t: Translator; format: Fo
             <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted" role="presentation">
               <div className="h-full rounded-full bg-primary" style={{ width: `${s.pctOfEntrants ?? 0}%` }} />
             </div>
-            {(s.waiting > 0 || s.dropped > 0 || s.invalidAttempts > 0) && (
+            {(s.pctOfPrevious !== null || s.waiting > 0 || s.dropped > 0 || s.invalidAttempts > 0) && (
               <p className="mt-1.5 text-xs text-muted-foreground">
                 {[
+                  s.pctOfPrevious !== null ? t("funnel.ofPrevious", { pct: s.pctOfPrevious }) : null,
                   s.waiting > 0 ? t("funnel.waiting", { count: s.waiting }) : null,
                   s.dropped > 0 ? t("funnel.dropped", { count: s.dropped }) : null,
                   s.invalidAttempts > 0 ? t("funnel.invalid", { attempts: s.invalidAttempts, people: s.invalidPeople }) : null,
@@ -378,6 +394,22 @@ export async function DashboardHome({ data }: { data: DashboardData }) {
               <p className="mt-2"><ActionLink href="/dashboard/contacts">{t("results.openPeople")}</ActionLink></p>
             </div>
           </div>
+
+          {/* After the lead: the panel used to stop at the phone number */}
+          {data.afterLead.total > 0 && (
+            <div className={cn("mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2.5 text-sm", data.afterLead.uncontacted > 0 ? tone.warning : "border border-border")}>
+              {data.afterLead.uncontacted > 0
+                ? <Phone className="h-4 w-4 shrink-0 text-warning" aria-hidden />
+                : <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden />}
+              <span className="font-medium">
+                {data.afterLead.uncontacted > 0
+                  ? t("afterLead.uncontacted", { count: data.afterLead.uncontacted, total: data.afterLead.total })
+                  : t("afterLead.allContacted", { total: data.afterLead.total })}
+              </span>
+              <span className="text-xs text-muted-foreground">{t("afterLead.rule")}</span>
+              <span className="ml-auto"><ActionLink href={`/dashboard/contacts?lead=${data.period}`}>{t("afterLead.open")}</ActionLink></span>
+            </div>
+          )}
         </Section>
 
         {/* ── Act now: one list, who can still be reached first ── */}

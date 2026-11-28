@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { labelMap } from "../mcp/flow-summary";
 import {
-  between, buildFunnel, dailySeries, delta, groupOrigins, isRealNewContact, latestLeads, leadTimes,
-  orderedFieldSlugs, percent, periodWindow, prioritizeWaiting, windowStats,
+  afterLead, between, buildFunnel, dailySeries, delta, firstStarts, groupOrigins, isRealNewContact, latestLeads, leadTimes,
+  medianTimeToLead, orderedFieldSlugs, percent, periodWindow, prioritizeWaiting, savedAfterStart, windowStats,
   type ConversationRef, type DashPeriod, type DayPoint, type Delta, type FunnelStage, type OriginRow, type RankedWaiting, type WindowStats,
 } from "./metrics";
 
@@ -40,6 +40,8 @@ export interface FlowFunnel {
   flowId: string;
   name: string;
   entrants: number;
+  /** Median time from entering to leaving the phone, for the leads of the period; null when there are none. */
+  medianMsToLead: number | null;
   stages: Array<FunnelStage & { invalidAttempts: number; invalidPeople: number }>;
 }
 
@@ -67,6 +69,8 @@ export interface DashboardData {
     /** Every open window in the workspace, waiting or not. */
     windows: WindowStats;
   };
+  /** Leads of the period and how many nobody reached on WhatsApp yet. */
+  afterLead: { total: number; contacted: number; uncontacted: number };
   funnels: FlowFunnel[];
   origins: OriginRow[];
   health: {
@@ -148,18 +152,31 @@ export async function loadDashboard(
   const since24h = new Date(now.getTime() - DAY).toISOString();
   const contactsFrom = new Date(Math.min(w.prevFrom.getTime(), now.getTime() - (trendDays + 1) * DAY)).toISOString();
 
+  // ── Round 0: the workspace's flows. Sessions carry no workspace column, so
+  // they are always asked for by flow id instead of relying on row security.
+  const flows = rowsOf<FlowRow>(
+    await db.from("flows").select("id, name, status, nodes, edges").eq("workspace_id", workspaceId),
+    "flows",
+    errors
+  );
+  const flowIds = flows.map((f) => f.id);
+  const none = Promise.resolve({ data: [], error: null });
+
   // ── Round 1: everything that does not depend on something else ──────────────
   const [
-    contactsRes, defsRes, flowsRes, sessionsRes, waitingRes, convsRes, commentsRes,
+    contactsRes, defsRes, sessionsRes, waitingRes, convsRes, commentsRes,
     failedNow, failedPrev, invalidRes, failuresRes, broadcastsRes, channelsRes,
   ] = await Promise.all([
     db.from("contacts").select("id, display_name, created_at, last_interaction_at, opt_out_at")
       .eq("workspace_id", workspaceId).gte("created_at", contactsFrom).order("created_at", { ascending: false }).limit(5000),
     db.from("custom_field_definitions").select("id, slug, name, type").eq("workspace_id", workspaceId),
-    db.from("flows").select("id, name, status, nodes, edges").eq("workspace_id", workspaceId),
-    db.from("flow_sessions").select("contact_id, flow_id, status, created_at").gte("created_at", w.prevFrom.toISOString()).limit(10000),
-    db.from("flow_sessions").select("id, contact_id, flow_id, channel_id, current_node_id, updated_at")
-      .eq("status", "active").eq("waiting_for_input", true).order("updated_at", { ascending: false }).limit(500),
+    flowIds.length
+      ? db.from("flow_sessions").select("contact_id, flow_id, status, created_at").in("flow_id", flowIds).gte("created_at", w.prevFrom.toISOString()).limit(10000)
+      : none,
+    flowIds.length
+      ? db.from("flow_sessions").select("id, contact_id, flow_id, channel_id, current_node_id, updated_at")
+          .in("flow_id", flowIds).eq("status", "active").eq("waiting_for_input", true).order("updated_at", { ascending: false }).limit(500)
+      : none,
     db.from("conversations").select("platform, last_inbound_at").eq("workspace_id", workspaceId).gte("last_inbound_at", since24h).limit(5000),
     db.from("analytics_events").select("contact_id, metadata").eq("workspace_id", workspaceId).eq("event_type", "comment_matched")
       .gte("created_at", w.from.toISOString()).limit(5000),
@@ -177,7 +194,6 @@ export async function loadDashboard(
 
   const contacts = rowsOf<ContactRow>(contactsRes, "contacts", errors);
   const defs = rowsOf<FieldDef>(defsRes, "fields", errors);
-  const flows = rowsOf<FlowRow>(flowsRes, "flows", errors);
   const sessions = rowsOf<SessionRow>(sessionsRes, "sessions", errors);
   const waitingRows = rowsOf<{ id: string; contact_id: string; flow_id: string; channel_id: string | null; current_node_id: string | null; updated_at: string }>(waitingRes, "waiting", errors);
   const convs = rowsOf<{ platform: string; last_inbound_at: string | null }>(convsRes, "conversations", errors);
@@ -206,7 +222,7 @@ export async function loadDashboard(
       ? db.from("contact_custom_fields").select("contact_id, updated_at").in("field_id", phoneIds).neq("value", "").limit(10000)
       : Promise.resolve({ data: [], error: null }),
     stageFieldIds.length
-      ? db.from("contact_custom_fields").select("contact_id, field_id").in("field_id", stageFieldIds).neq("value", "").limit(10000)
+      ? db.from("contact_custom_fields").select("contact_id, field_id, updated_at").in("field_id", stageFieldIds).neq("value", "").limit(10000)
       : Promise.resolve({ data: [], error: null }),
     broadcastIds.length
       ? db.from("broadcast_recipients").select("skip_reason").in("broadcast_id", broadcastIds).not("skip_reason", "is", null).limit(5000)
@@ -218,7 +234,7 @@ export async function loadDashboard(
   ]);
   const waitingConvs = rowsOf<ConversationRef>(waitingConvsRes, "waiting conversations", errors);
   const leadRows = rowsOf<{ contact_id: string; updated_at: string }>(leadValuesRes, "leads", errors);
-  const stageValues = rowsOf<{ contact_id: string; field_id: string }>(stageValuesRes, "stage values", errors);
+  const stageValues = rowsOf<{ contact_id: string; field_id: string; updated_at: string }>(stageValuesRes, "stage values", errors);
   const skipRows = rowsOf<{ skip_reason: string }>(skipRes, "skips", errors);
 
   // ── Results ──────────────────────────────────────────────────────────────────
@@ -236,19 +252,21 @@ export async function loadDashboard(
     new Set(sessions.filter((s) => (!flowId || s.flow_id === flowId) && between(s.created_at, from, to)).map((s) => s.contact_id));
   const entrantsNow = entrantsOf(w.from, w.to);
   const entrantsPrev = entrantsOf(w.prevFrom, w.prevTo);
-  const converted = (set: Set<string>) => Array.from(set).filter((id) => leadIds.has(id)).length;
+  // Converted = left the phone at or after entering in that period. A phone
+  // saved in an earlier visit does not make this visit a conversion.
+  const converted = (from: Date, to: Date) => savedAfterStart(leadRows, firstStarts(sessions, from, to)).size;
+  const convertedNow = converted(w.from, w.to);
+  const convertedPrev = converted(w.prevFrom, w.prevTo);
+  const leadAtPeriod = new Map(Array.from(leadAt.entries()).filter(([, at]) => between(at, w.from, w.to)));
 
   // ── Funnels ──────────────────────────────────────────────────────────────────
-  const valuesByField = new Map<string, Set<string>>();
-  for (const v of stageValues) {
-    const set = valuesByField.get(v.field_id) ?? new Set<string>();
-    set.add(v.contact_id);
-    valuesByField.set(v.field_id, set);
-  }
+  const valuesByField = new Map<string, Array<{ contact_id: string; updated_at: string }>>();
+  for (const v of stageValues) valuesByField.set(v.field_id, [...(valuesByField.get(v.field_id) ?? []), v]);
 
   const funnels: FlowFunnel[] = flowStages
     .map(({ flow, fields }) => {
       const entrants = entrantsOf(w.from, w.to, flow.id);
+      const starts = firstStarts(sessions, w.from, w.to, flow.id);
       const active = new Set(
         sessions.filter((s) => s.flow_id === flow.id && s.status === "active" && between(s.created_at, w.from, w.to)).map((s) => s.contact_id)
       );
@@ -256,7 +274,8 @@ export async function loadDashboard(
         entrants,
         activeEntrants: active,
         entryLabel,
-        stages: fields.map((d) => ({ label: d.name, contactsWithValue: valuesByField.get(d.id) ?? new Set<string>() })),
+        // a stage is reached when its field was saved after the person entered this flow in the period
+        stages: fields.map((d) => ({ label: d.name, contactsWithValue: savedAfterStart(valuesByField.get(d.id) ?? [], starts) })),
       });
       const withInvalid = stages.map((s, i) => {
         if (i === 0) return { ...s, invalidAttempts: 0, invalidPeople: 0 };
@@ -264,7 +283,7 @@ export async function loadDashboard(
         const mine = invalid.filter((e) => e.flow_id === flow.id && e.metadata?.fieldSlug === slug);
         return { ...s, invalidAttempts: mine.length, invalidPeople: new Set(mine.map((e) => e.contact_id).filter(Boolean)).size };
       });
-      return { flowId: flow.id, name: flow.name, entrants: entrants.size, stages: withInvalid };
+      return { flowId: flow.id, name: flow.name, entrants: entrants.size, medianMsToLead: medianTimeToLead(sessions, leadAtPeriod, flow.id), stages: withInvalid };
     })
     .filter((f) => f.entrants > 0)
     .sort((a, b) => b.entrants - a.entrants)
@@ -289,10 +308,26 @@ export async function loadDashboard(
     ...failures.map((e) => e.contact_id),
   ]);
   const missing = Array.from(wanted).filter((id) => !known.has(id)).slice(0, 80);
-  if (missing.length) {
-    const namesRes = await db.from("contacts").select("id, display_name").eq("workspace_id", workspaceId).in("id", missing);
-    for (const r of rowsOf<{ id: string; display_name: string | null }>(namesRes, "names", errors)) known.set(r.id, r.display_name);
-  }
+  // After the lead: who of the period's leads was already reached on WhatsApp
+  // (has a WhatsApp conversation, or a WhatsApp template was accepted for them).
+  const periodLeadIds = Array.from(leadAtPeriod.keys());
+  const askedLeadIds = periodLeadIds.slice(0, 200);
+  const [namesRes, waConvsRes, sentRes] = await Promise.all([
+    missing.length ? db.from("contacts").select("id, display_name").eq("workspace_id", workspaceId).in("id", missing) : none,
+    askedLeadIds.length
+      ? db.from("conversations").select("contact_id").eq("workspace_id", workspaceId).eq("platform", "whatsapp").in("contact_id", askedLeadIds).limit(1000)
+      : none,
+    askedLeadIds.length
+      ? db.from("send_attempts").select("contact_id").eq("workspace_id", workspaceId).eq("decision", "sent").eq("kind", "template").in("contact_id", askedLeadIds).limit(2000)
+      : none,
+  ]);
+  for (const r of rowsOf<{ id: string; display_name: string | null }>(namesRes, "names", errors)) known.set(r.id, r.display_name);
+  const idsOf = (rows: Array<{ contact_id: string | null }>) => new Set(rows.map((r) => r.contact_id).filter((id): id is string => !!id));
+  const afterLeadStats = afterLead(
+    periodLeadIds,
+    idsOf(rowsOf<{ contact_id: string | null }>(waConvsRes, "whatsapp conversations", errors)),
+    idsOf(rowsOf<{ contact_id: string | null }>(sentRes, "sends", errors))
+  );
 
   type Ranked = RankedWaiting<{ sessionId: string; contactId: string; since: string; flowId: string; nodeId: string | null }>;
   const toItem = (r: Ranked): WaitingItem => {
@@ -333,9 +368,9 @@ export async function loadDashboard(
     results: {
       leads: { value: leadsNow, previous: leadsPrev, delta: delta(leadsNow, leadsPrev) },
       conversion: {
-        rate: percent(converted(entrantsNow), entrantsNow.size),
-        previousRate: percent(converted(entrantsPrev), entrantsPrev.size),
-        leads: converted(entrantsNow),
+        rate: percent(convertedNow, entrantsNow.size),
+        previousRate: percent(convertedPrev, entrantsPrev.size),
+        leads: convertedNow,
         entrants: entrantsNow.size,
       },
       people: { value: peopleNow, previous: peoplePrev, delta: delta(peopleNow, peoplePrev), importedIgnored },
@@ -350,6 +385,7 @@ export async function loadDashboard(
       flowCount: new Set(waitingKnown.map((r) => r.flow_id)).size,
       windows: windowStats(convs, now),
     },
+    afterLead: afterLeadStats,
     funnels,
     origins: groupOrigins(comments, leadIds),
     health: {

@@ -955,7 +955,10 @@
       "waiting": "{count} esperando",
       "dropped": "{count} se detuvieron",
       "invalid": "{attempts} respuestas inválidas ({people} personas)",
-      "empty": "Nadie entró a un flujo publicado en este período."
+      "empty": "Nadie entró a un flujo publicado en este período.",
+      "ofPrevious": "{pct}% de la etapa anterior",
+      "biggestDrop": "mayor caída",
+      "timeToLead": "Tiempo hasta dejar el teléfono (mediana): {time}"
     },
     "origin": {
       "hint": "Posts y lives cuyos comentarios activaron un flujo",
@@ -1018,6 +1021,20 @@
       "empty": "Aún no hay leads.",
       "seeAll": "Ver todos los leads",
       "open": "Abrir el contacto de {name}"
+    },
+    "afterLead": {
+      "uncontacted": {
+        "one": "{count} de {total} leads del período aún sin contacto por WhatsApp",
+        "other": "{count} de {total} leads del período aún sin contacto por WhatsApp"
+      },
+      "allContacted": "Los {total} leads del período ya tienen contacto por WhatsApp.",
+      "rule": "Cuenta como contacto: conversación de WhatsApp con la persona o plantilla de WhatsApp aceptada para ella.",
+      "open": "Ver los leads"
+    },
+    "duration": {
+      "under": "menos de 1 min",
+      "minutes": "{minutes} min",
+      "hours": "{hours}h {minutes}min"
     }
   },
   "inbox": {

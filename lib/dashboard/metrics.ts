@@ -157,6 +157,10 @@ export interface FunnelStage {
   reached: number;
   /** Share of the people who entered, null when nobody entered. */
   pctOfEntrants: number | null;
+  /** Share of the people who reached the stage before; null for the entry. */
+  pctOfPrevious: number | null;
+  /** True for the one step that loses most people. */
+  biggestDrop: boolean;
   /** Still in the flow and waiting at this stage. */
   waiting: number;
   /** Left after this stage without going on and without waiting. */
@@ -185,6 +189,17 @@ export function buildFunnel(input: {
   const waiting = new Array<number>(reachedSets.length).fill(0);
   for (const id of activeEntrants) if (entrants.has(id)) waiting[lastStage(id)]++;
 
+  // The step that loses most people (the first one on a tie); none when nobody is lost.
+  let worst = -1;
+  let worstLoss = 0;
+  for (let i = 1; i < reachedSets.length; i++) {
+    const loss = reachedSets[i - 1].size - reachedSets[i].size;
+    if (loss > worstLoss) {
+      worstLoss = loss;
+      worst = i;
+    }
+  }
+
   const labels = [entryLabel, ...stages.map((s) => s.label)];
   return reachedSets.map((set, i) => {
     const next = reachedSets[i + 1];
@@ -192,10 +207,76 @@ export function buildFunnel(input: {
       label: labels[i],
       reached: set.size,
       pctOfEntrants: percent(set.size, entrants.size),
+      pctOfPrevious: i === 0 ? null : percent(set.size, reachedSets[i - 1].size),
+      biggestDrop: i === worst,
       waiting: waiting[i],
       dropped: next ? Math.max(0, set.size - next.size - waiting[i]) : 0,
     };
   });
+}
+
+// ── Saved after entering ─────────────────────────────────────────────────────
+
+type SessionRef = { contact_id: string; flow_id: string; created_at: string };
+
+/** When each person first entered a flow inside [from, to); one flow only when `flowId` is given. */
+export function firstStarts(sessions: SessionRef[], from: Date, to: Date, flowId?: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const s of sessions) {
+    if (flowId && s.flow_id !== flowId) continue;
+    if (!between(s.created_at, from, to)) continue;
+    const cur = out.get(s.contact_id);
+    if (!cur || new Date(s.created_at).getTime() < new Date(cur).getTime()) out.set(s.contact_id, s.created_at);
+  }
+  return out;
+}
+
+/**
+ * People whose value was saved at or after they entered. Someone who already
+ * had the field from an earlier visit did not reach the stage this time.
+ */
+export function savedAfterStart(values: Array<{ contact_id: string; updated_at: string }>, starts: Map<string, string>): Set<string> {
+  const out = new Set<string>();
+  for (const v of values) {
+    const start = starts.get(v.contact_id);
+    if (start && new Date(v.updated_at).getTime() >= new Date(start).getTime()) out.add(v.contact_id);
+  }
+  return out;
+}
+
+// ── Time to lead, and what happens after ─────────────────────────────────────
+
+/**
+ * Median time between entering a flow and leaving the phone, for the leads
+ * given. The session counted is the last one started before the phone was saved.
+ */
+export function medianTimeToLead(sessions: SessionRef[], leadAt: Map<string, string>, flowId: string): number | null {
+  const time = (iso: string) => new Date(iso).getTime();
+  const waits: number[] = [];
+  for (const [contactId, at] of leadAt) {
+    const starts = sessions.filter((s) => s.flow_id === flowId && s.contact_id === contactId && time(s.created_at) <= time(at)).map((s) => time(s.created_at));
+    if (starts.length) waits.push(time(at) - Math.max(...starts));
+  }
+  if (waits.length === 0) return null;
+  waits.sort((a, b) => a - b);
+  const mid = Math.floor(waits.length / 2);
+  return waits.length % 2 ? waits[mid] : Math.round((waits[mid - 1] + waits[mid]) / 2);
+}
+
+export function durationParts(ms: number): { kind: "under" | "minutes" | "hours"; hours: number; minutes: number } {
+  const total = Math.round(ms / MIN);
+  if (ms < MIN) return { kind: "under", hours: 0, minutes: 0 };
+  if (total < 60) return { kind: "minutes", hours: 0, minutes: total };
+  return { kind: "hours", hours: Math.floor(total / 60), minutes: total % 60 };
+}
+
+/**
+ * Leads someone already reached on WhatsApp: they have a WhatsApp conversation
+ * or a WhatsApp template was accepted for them. The rest still wait for contact.
+ */
+export function afterLead(leadIds: string[], whatsappContacts: Set<string>, sentContacts: Set<string>): { total: number; contacted: number; uncontacted: number } {
+  const contacted = leadIds.filter((id) => whatsappContacts.has(id) || sentContacts.has(id)).length;
+  return { total: leadIds.length, contacted, uncontacted: leadIds.length - contacted };
 }
 
 // ── Origin (posts and lives) ─────────────────────────────────────────────────
