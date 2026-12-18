@@ -19,7 +19,7 @@ import "@xyflow/react/dist/style.css";
 
 import { useCallback, useRef, useState, type DragEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Save, Rocket, Loader2, History, Play, Download, Trash2, BarChart3, Plus } from "lucide-react";
+import { ArrowLeft, Save, Rocket, Loader2, History, Play, Download, Trash2, BarChart3, Plus, PauseCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { createClient } from "@/lib/supabase/client";
@@ -156,6 +156,8 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
   const [testPanelOpen, setTestPanelOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmUnpublish, setConfirmUnpublish] = useState(false);
+  const [unpublishing, setUnpublishing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -377,6 +379,26 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
     }
   }, [saveFlow, flow.id, t]);
 
+  // Turns the flow off: back to draft, triggers inactive, running sessions cancelled.
+  const handleUnpublish = useCallback(async () => {
+    setUnpublishing(true);
+    try {
+      const res = await fetch(`/api/v1/flows/${flow.id}/unpublish`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        console.error("Failed to unpublish flow");
+        setSaveError(t("unpublishFailed"));
+        setTimeout(() => setSaveError(null), 3000);
+        return;
+      }
+      setSaveError(null);
+      router.refresh();
+    } finally {
+      setUnpublishing(false);
+    }
+  }, [flow.id, router, t]);
+
   return (
     <div className="flex h-full flex-col">
       {/* Toolbar */}
@@ -524,6 +546,33 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
             )}
             <span className="hidden md:inline">{t("publish")}</span>
           </button>
+          {flow.status === "published" && (
+            <button
+              onClick={() => setConfirmUnpublish(true)}
+              disabled={unpublishing}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background h-9 px-2.5 py-1.5 text-sm font-medium md:h-auto md:px-3 hover:bg-accent transition-colors disabled:opacity-50"
+              title={t("unpublishTitle")}
+            >
+              {unpublishing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <PauseCircle className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden md:inline">{t("unpublish")}</span>
+            </button>
+          )}
+          <ConfirmDialog
+            open={confirmUnpublish}
+            title={t("unpublishTitle")}
+            message={t("unpublishMessage", { name: flowName })}
+            confirmLabel={t("unpublishConfirm")}
+            destructive
+            onConfirm={() => {
+              setConfirmUnpublish(false);
+              handleUnpublish();
+            }}
+            onCancel={() => setConfirmUnpublish(false)}
+          />
           <button
             onClick={() => setConfirmDelete(true)}
             disabled={deleting}
