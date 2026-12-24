@@ -15,6 +15,7 @@ import {
   Hourglass,
   Sparkles,
   ListOrdered,
+  UserPlus,
   MessageCircle,
 } from "lucide-react";
 import type { DragEvent } from "react";
@@ -150,6 +151,13 @@ const categories: PaletteCategory[] = [
         label: "Enroll in Sequence",
         icon: ListOrdered,
         actionType: "enrollSequence",
+      },
+      {
+        type: "action",
+        nodeType: "crmLead",
+        label: "Lead to Zerncrm",
+        icon: UserPlus,
+        actionType: "crmLead",
       },
     ],
   },

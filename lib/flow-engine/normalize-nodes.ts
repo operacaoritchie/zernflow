@@ -23,6 +23,7 @@ export const ACTION_NODE_TYPES = [
   "abSplit",
   "smartDelay",
   "enrollSequence",
+  "crmLead",
   "sendWhatsAppTemplate",
 ] as const;
 

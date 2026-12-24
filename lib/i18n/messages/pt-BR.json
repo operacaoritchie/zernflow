@@ -243,7 +243,8 @@
       "commentReply": "Resposta ao comentário",
       "privateReply": "Resposta privada",
       "action": "Ação",
-      "sendWhatsAppTemplate": "Template de WhatsApp"
+      "sendWhatsAppTemplate": "Template de WhatsApp",
+      "crmLead": "Lead no Zerncrm"
     },
     "triggerTypes": {
       "keyword": "Palavra-chave",
@@ -294,7 +295,8 @@
       "subscribe": "Inscrever contato",
       "unsubscribe": "Cancelar inscrição do contato",
       "waitUpTo": "Esperar até {value} {unit}",
-      "waTemplate": "{template} → {phone}"
+      "waTemplate": "{template} → {phone}",
+      "crmLead": "Telefone: {phone}"
     },
     "saveFailed": "Falha ao salvar",
     "deleteFailed": "Falha ao excluir",
@@ -308,7 +310,8 @@
     "unpublish": "Desligar",
     "unpublishFailed": "Falha ao desligar o flow",
     "unpublishTitle": "Desligar este flow?",
-    "unpublishMessage": "\"{name}\" vai parar de responder a novas mensagens e comentários, e quem está no meio dele deixa de receber as mensagens. Nada é apagado. Publicar de novo liga tudo, e essas pessoas recomeçam do início.", "unpublishConfirm": "Desligar",
+    "unpublishMessage": "\"{name}\" vai parar de responder a novas mensagens e comentários, e quem está no meio dele deixa de receber as mensagens. Nada é apagado. Publicar de novo liga tudo, e essas pessoas recomeçam do início.",
+    "unpublishConfirm": "Desligar",
     "noPanel": "Não há painel de configuração para este tipo de nó.",
     "deleteNode": "Excluir nó",
     "nodeName": "Nome do nó",
@@ -578,6 +581,18 @@
     "handles": {
       "invalid": "inválido",
       "timeout": "sem resposta"
+    },
+    "crmLead": {
+      "description": "Coloca a pessoa no funil do Zerncrm. O funil, a etapa e o responsável são escolhidos lá, em Integrações, aba Zernflow.",
+      "phone": "Campo do telefone",
+      "name": "Campo do nome",
+      "selectPhone": "Escolha o campo",
+      "profileName": "Usar o nome do perfil",
+      "loading": "Carregando campos...",
+      "empty": "Ainda não há campos. Crie um campo do tipo telefone e use o bloco Definir campo antes deste.",
+      "notPhone": "Este campo não é do tipo telefone, então o que a pessoa digitar não é conferido.",
+      "loadFailed": "Não foi possível carregar os campos. Feche e abra o bloco de novo.",
+      "hint": "Coloque este bloco logo depois de salvar o telefone. A pessoa entra no CRM em cerca de 1 minuto e a conversa segue normalmente."
     }
   },
   "channels": {

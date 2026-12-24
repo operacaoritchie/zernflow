@@ -54,6 +54,7 @@ export type NodeType =
   | "smartDelay"
   | "aiResponse"
   | "enrollSequence"
+  | "crmLead"
   | "sendWhatsAppTemplate";
 
 export type SequenceStatus = "draft" | "active" | "paused";

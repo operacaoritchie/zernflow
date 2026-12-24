@@ -12,6 +12,7 @@ import {
   Hourglass,
   Cog,
   MessageCircle,
+  UserPlus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { NodeType } from "@/lib/types/database";
@@ -35,6 +36,7 @@ export interface ActionNodeProps {
   timeoutUnit?: string;
   templateName?: string;
   phone?: string;
+  phoneField?: string;
 }
 
 const actionConfig: Record<
@@ -101,6 +103,11 @@ const actionConfig: Record<
     label: "Smart Delay",
     color: "bg-gray-500",
   },
+  crmLead: {
+    icon: UserPlus,
+    label: "Lead to Zerncrm",
+    color: "bg-green-600",
+  },
   sendWhatsAppTemplate: {
     icon: MessageCircle,
     label: "WhatsApp Template",
@@ -142,6 +149,8 @@ function getSummary(nodeData: ActionNodeProps, t: Translator): string | null {
       return nodeData.templateName
         ? t("summary.waTemplate", { template: nodeData.templateName, phone: nodeData.phone || "?" })
         : null;
+    case "crmLead":
+      return nodeData.phoneField ? t("summary.crmLead", { phone: nodeData.phoneField }) : null;
     case "smartDelay":
       return nodeData.timeout
         ? t("summary.waitUpTo", { value: nodeData.timeout, unit: t(`units.${nodeData.timeoutUnit || "minutes"}`) })

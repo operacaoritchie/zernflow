@@ -20,6 +20,7 @@ const NODE_CATALOG = [
   { type: "abSplit", what: "Random split between paths", data: "paths[{name, weight}]" },
   { type: "aiResponse", what: "Generates a reply with AI", data: "model, systemPrompt, temperature, maxTokens, contextMessages, sendDirectly" },
   { type: "enrollSequence", what: "Enrolls the contact in a sequence", data: "sequenceId" },
+  { type: "crmLead", what: "Sends the person to Zerncrm as a lead; the pipeline and stage are chosen in the CRM, per flow", data: "phoneField, nameField (field slugs)" },
   { type: "sendWhatsAppTemplate", what: "Sends an approved WhatsApp template to a phone", data: "channelId, phone, templateName, templateLanguage, params[]" },
 ];
 

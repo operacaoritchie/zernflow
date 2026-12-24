@@ -324,6 +324,7 @@ export function simulateFlow(
         else if (actionType === "removeTag") detail = `Remove tag: ${tagName}`;
         else if (actionType === "setCustomField")
           detail = `Set ${fieldSlug} = ${fieldValue}`;
+        else if (actionType === "crmLead") detail = "Lead to Zerncrm (not sent in test)";
         else if (actionType === "sendWhatsAppTemplate")
           detail = `WhatsApp template "${(data.templateName as string) || "?"}" → ${
             interpolate((data.phone as string) || "", variables) || "?"
@@ -426,6 +427,16 @@ export function simulateFlow(
           result: { type: "go_to_flow", flowId },
         });
         shouldPause = true;
+        break;
+      }
+
+      case "crmLead": {
+        steps.push({
+          nodeId: node.id,
+          nodeType: "crmLead",
+          nodeLabel: label,
+          result: { type: "action", actionType: "crmLead", detail: "Lead to Zerncrm (not sent in test)" },
+        });
         break;
       }
 

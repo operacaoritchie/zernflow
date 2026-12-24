@@ -21,6 +21,7 @@ import type {
   AiResponseNodeData,
   EnrollSequenceNodeData,
   SendWhatsAppTemplateNodeData,
+  CrmLeadNodeData,
 } from "./types";
 import { executeAiResponse } from "./nodes/ai-response";
 import { adaptMessage } from "./platform-adapter";
@@ -28,6 +29,7 @@ import { createZernioClient } from "@/lib/zernio-client";
 import { requestPublicUrl } from "./request-public-url";
 import { normalizeWhatsAppPhone, sendTemplate } from "@/lib/whatsapp-templates";
 import { dispatchWebhookEvent } from "@/lib/webhook-dispatcher";
+import { queueCrmLead } from "@/lib/crm-lead";
 import { toEngineNodes } from "./normalize-nodes";
 
 export async function executeFlow(
@@ -454,6 +456,8 @@ async function executeNode(
       return executeEnrollSequence(supabase, node.data as EnrollSequenceNodeData, context);
     case "sendWhatsAppTemplate":
       return executeSendWhatsAppTemplate(supabase, node.data as SendWhatsAppTemplateNodeData, context);
+    case "crmLead":
+      return queueCrmLead(supabase, { sessionId, nodeId: node.id, data: node.data as CrmLeadNodeData });
     default:
       return;
   }

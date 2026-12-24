@@ -42,6 +42,7 @@ export const NODE_TYPES = [
   "trigger", "sendMessage", "condition", "delay", "addTag", "removeTag", "setCustomField", "httpRequest",
   "goToFlow", "subscribe", "unsubscribe", "humanTakeover", "commentReply", "privateReply", "abSplit",
   "smartDelay", "aiResponse", "enrollSequence", "sendWhatsAppTemplate",
+  "crmLead",
 ] as const;
 
 export const TRIGGER_TYPES = ["keyword", "postback", "quick_reply", "welcome", "default", "comment_keyword", "live_comment"] as const;
@@ -238,6 +239,17 @@ export function validateFlow(rawNodes: unknown, rawEdges: unknown, ctx: Validate
         if (!slug) add("error", "field_no_slug", `Set-field node "${id}" has no fieldSlug`, here);
         else if (ctx.fieldTypes && !ctx.fieldTypes.has(slug)) add("error", "field_not_found", `Field "${slug}" (node "${id}") does not exist; create it first`, here);
         if (d.value === undefined || d.value === null) add("warning", "field_no_value", `Set-field node "${id}" has no value (use "{{message}}" to save the contact's reply)`, here);
+        break;
+      }
+      case "crmLead": {
+        const phone = str(d.phoneField);
+        if (!phone) add("error", "crm_no_phone_field", `CRM lead node "${id}" has no phoneField`, here);
+        for (const slug of [phone, str(d.nameField)]) {
+          if (slug && ctx.fieldTypes && !ctx.fieldTypes.has(slug)) add("error", "field_not_found", `Field "${slug}" (node "${id}") does not exist; create it first`, here);
+        }
+        if (phone && ctx.fieldTypes?.has(phone) && ctx.fieldTypes.get(phone) !== "phone") {
+          add("warning", "crm_field_not_phone", `Field "${phone}" (node "${id}") is not of type phone, so what the person typed is not checked`, here);
+        }
         break;
       }
       case "httpRequest":

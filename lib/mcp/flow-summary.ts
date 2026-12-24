@@ -33,6 +33,8 @@ export function nodeLabel(node: RawNode): string {
       return "Espera a resposta";
     case "delay":
       return `Espera ${String(d.duration ?? "")} ${String(d.unit ?? "")}`.trim();
+    case "crmLead":
+      return "Lead no Zerncrm";
     case "sendWhatsAppTemplate":
       return `Template WhatsApp ${String(d.templateName ?? "")}`.trim();
     default:

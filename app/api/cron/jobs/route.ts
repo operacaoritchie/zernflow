@@ -4,6 +4,7 @@ import { FlowLoadError, resumeSession } from "@/lib/flow-engine/engine";
 import type { Json } from "@/lib/types/database";
 import { JobRequeueError } from "@/lib/job-errors";
 import { isCronAuthorized } from "@/lib/cron-auth";
+import { CRM_LEAD_JOB, processCrmLeadJob } from "@/lib/crm-lead";
 import { deliverBroadcastRecipient, settleRecipientAfterRetries } from "@/lib/broadcasts";
 import { processSequenceStepJob, settleSequenceStepAfterRetries } from "@/lib/sequence-processor";
 
@@ -347,6 +348,9 @@ async function processJob(
   job: { id: string; type: string; payload: Json }
 ) {
   switch (job.type) {
+    case CRM_LEAD_JOB:
+      return processCrmLeadJob(supabase, job.payload);
+
     case "resume_flow": {
       const payload = job.payload as {
         sessionId: string;

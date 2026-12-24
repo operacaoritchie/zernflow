@@ -32,7 +32,8 @@ export type NodeData =
   | PrivateReplyNodeData
   | AiResponseNodeData
   | EnrollSequenceNodeData
-  | SendWhatsAppTemplateNodeData;
+  | SendWhatsAppTemplateNodeData
+  | CrmLeadNodeData;
 
 export interface TriggerNodeData {
   triggerType: string;
@@ -169,6 +170,14 @@ export interface SendWhatsAppTemplateNodeData {
 export interface EnrollSequenceNodeData {
   /** The ID of the sequence to enroll the contact into */
   sequenceId: string;
+}
+
+/** Sends the person to Zerncrm. The destination is chosen there, per flow. */
+export interface CrmLeadNodeData {
+  /** Slug of the field with the name; empty uses the profile name. */
+  nameField?: string;
+  /** Slug of the field with the phone. */
+  phoneField?: string;
 }
 
 export interface FlowExecutionContext {

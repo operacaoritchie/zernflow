@@ -243,7 +243,8 @@
       "commentReply": "Comment Reply",
       "privateReply": "Private Reply",
       "action": "Action",
-      "sendWhatsAppTemplate": "WhatsApp Template"
+      "sendWhatsAppTemplate": "WhatsApp Template",
+      "crmLead": "Lead to Zerncrm"
     },
     "triggerTypes": {
       "keyword": "Keyword",
@@ -294,7 +295,8 @@
       "subscribe": "Subscribe contact",
       "unsubscribe": "Unsubscribe contact",
       "waitUpTo": "Wait up to {value} {unit}",
-      "waTemplate": "{template} → {phone}"
+      "waTemplate": "{template} → {phone}",
+      "crmLead": "Phone: {phone}"
     },
     "saveFailed": "Failed to save",
     "deleteFailed": "Failed to delete",
@@ -308,7 +310,8 @@
     "unpublish": "Turn off",
     "unpublishFailed": "Failed to turn off the flow",
     "unpublishTitle": "Turn off this flow?",
-    "unpublishMessage": "\"{name}\" will stop answering new messages and comments, and people who are in the middle of it will stop receiving its messages. Nothing is deleted. Publishing again turns it back on, and those people start over.", "unpublishConfirm": "Turn off",
+    "unpublishMessage": "\"{name}\" will stop answering new messages and comments, and people who are in the middle of it will stop receiving its messages. Nothing is deleted. Publishing again turns it back on, and those people start over.",
+    "unpublishConfirm": "Turn off",
     "noPanel": "No configuration panel available for this node type.",
     "deleteNode": "Delete node",
     "nodeName": "Node Name",
@@ -578,6 +581,18 @@
     "handles": {
       "invalid": "invalid",
       "timeout": "no reply"
+    },
+    "crmLead": {
+      "description": "Puts the person in the Zerncrm pipeline. Pipeline, stage and owner are chosen there, under Integrations, Zernflow tab.",
+      "phone": "Phone field",
+      "name": "Name field",
+      "selectPhone": "Choose the field",
+      "profileName": "Use the profile name",
+      "loading": "Loading fields...",
+      "empty": "There are no fields yet. Create a phone field and use Set Field before this node.",
+      "notPhone": "This field is not of type phone, so what the person types is not checked.",
+      "loadFailed": "Could not load the fields. Close and open this node again.",
+      "hint": "Place this node right after saving the phone. The person reaches the CRM in about 1 minute and the conversation goes on."
     }
   },
   "channels": {

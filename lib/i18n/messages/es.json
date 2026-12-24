@@ -243,7 +243,8 @@
       "commentReply": "Respuesta al comentario",
       "privateReply": "Respuesta privada",
       "action": "Acción",
-      "sendWhatsAppTemplate": "Plantilla de WhatsApp"
+      "sendWhatsAppTemplate": "Plantilla de WhatsApp",
+      "crmLead": "Lead en Zerncrm"
     },
     "triggerTypes": {
       "keyword": "Palabra clave",
@@ -294,7 +295,8 @@
       "subscribe": "Suscribir contacto",
       "unsubscribe": "Cancelar suscripción del contacto",
       "waitUpTo": "Esperar hasta {value} {unit}",
-      "waTemplate": "{template} → {phone}"
+      "waTemplate": "{template} → {phone}",
+      "crmLead": "Teléfono: {phone}"
     },
     "saveFailed": "No se pudo guardar",
     "deleteFailed": "No se pudo eliminar",
@@ -308,7 +310,8 @@
     "unpublish": "Apagar",
     "unpublishFailed": "No se pudo apagar el flow",
     "unpublishTitle": "¿Apagar este flow?",
-    "unpublishMessage": "\"{name}\" dejará de responder a mensajes y comentarios nuevos, y quienes están a mitad del flow dejarán de recibir sus mensajes. No se borra nada. Al publicar de nuevo se enciende otra vez y esas personas empiezan desde el principio.", "unpublishConfirm": "Apagar",
+    "unpublishMessage": "\"{name}\" dejará de responder a mensajes y comentarios nuevos, y quienes están a mitad del flow dejarán de recibir sus mensajes. No se borra nada. Al publicar de nuevo se enciende otra vez y esas personas empiezan desde el principio.",
+    "unpublishConfirm": "Apagar",
     "noPanel": "No hay panel de configuración para este tipo de nodo.",
     "deleteNode": "Eliminar nodo",
     "nodeName": "Nombre del nodo",
@@ -578,6 +581,18 @@
     "handles": {
       "invalid": "inválido",
       "timeout": "sin respuesta"
+    },
+    "crmLead": {
+      "description": "Coloca a la persona en el embudo de Zerncrm. El embudo, la etapa y el responsable se eligen allí, en Integraciones, pestaña Zernflow.",
+      "phone": "Campo del teléfono",
+      "name": "Campo del nombre",
+      "selectPhone": "Elige el campo",
+      "profileName": "Usar el nombre del perfil",
+      "loading": "Cargando campos...",
+      "empty": "Aún no hay campos. Crea un campo de tipo teléfono y usa Definir campo antes de este nodo.",
+      "notPhone": "Este campo no es de tipo teléfono, así que lo que la persona escriba no se verifica.",
+      "loadFailed": "No se pudieron cargar los campos. Cierra y abre el nodo de nuevo.",
+      "hint": "Coloca este nodo justo después de guardar el teléfono. La persona llega al CRM en cerca de 1 minuto y la conversación sigue."
     }
   },
   "channels": {
