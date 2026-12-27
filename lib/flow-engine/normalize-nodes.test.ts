@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toEditorNode, toEngineNode } from "./normalize-nodes";
+import { toEditorEdges, toEditorNode, toEngineEdges, toEngineNode } from "./normalize-nodes";
 
 describe("toEngineNode", () => {
   it("turns a builder Smart Delay into an engine smartDelay node", () => {
@@ -61,5 +61,28 @@ describe("toEditorNode", () => {
   it("keeps non-action nodes unchanged", () => {
     const trig = { type: "trigger", data: {} };
     expect(toEditorNode(trig)).toBe(trig);
+  });
+});
+
+describe("edge outputs", () => {
+  const nodes = [
+    { id: "c", type: "condition", data: {} },
+    { id: "s", type: "action", data: { actionType: "abSplit", paths: [{ name: "Oferta" }, { name: "Conteudo" }] } },
+    { id: "f", type: "setCustomField", data: {} },
+  ];
+  const editor = [
+    { source: "c", sourceHandle: "yes" }, { source: "c", sourceHandle: "no" },
+    { source: "s", sourceHandle: "split-1" }, { source: "f", sourceHandle: "invalid" }, { source: "f" },
+  ];
+  const engine = [
+    { source: "c", sourceHandle: "true" }, { source: "c", sourceHandle: "false" },
+    { source: "s", sourceHandle: "Conteudo" }, { source: "f", sourceHandle: "invalid" }, { source: "f" },
+  ];
+
+  it("become what the engine follows", () => expect(toEngineEdges(nodes, editor)).toEqual(engine));
+  it("become what the editor draws", () => expect(toEditorEdges(nodes, engine)).toEqual(editor));
+  it("stay as they are when already in the right form", () => {
+    expect(toEngineEdges(nodes, engine)).toEqual(engine);
+    expect(toEditorEdges(nodes, editor)).toEqual(editor);
   });
 });

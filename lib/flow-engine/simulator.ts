@@ -5,8 +5,8 @@
  */
 
 import type { Node, Edge } from "@xyflow/react";
-import { isPhone } from "./phone";
-import { toEngineNodes } from "./normalize-nodes";
+import { evaluateConditions, type ConditionRule } from "./conditions";
+import { toEngineEdges, toEngineNodes } from "./normalize-nodes";
 
 // --- Types ---
 
@@ -88,40 +88,16 @@ function interpolate(
   });
 }
 
-function evaluateCondition(
-  actual: string | undefined,
-  operator: string,
-  expected: string
-): boolean {
-  switch (operator) {
-    case "equals":
-      return actual === expected;
-    case "not_equals":
-      return actual !== expected;
-    case "contains":
-      return actual?.includes(expected) || false;
-    case "exists":
-      return actual !== undefined && actual !== null && actual !== "";
-    case "gt":
-      return Number(actual) > Number(expected);
-    case "lt":
-      return Number(actual) < Number(expected);
-    case "is_phone":
-      return isPhone(actual);
-    default:
-      return false;
-  }
-}
-
 // --- Simulator ---
 
 export function simulateFlow(
   rawNodes: Node[],
-  edges: Edge[],
+  rawEdges: Edge[],
   config: SimulationConfig
 ): SimulationResult {
   // Simulate what the engine runs: builder "action" nodes → their real type.
   const nodes = toEngineNodes(rawNodes);
+  const edges = toEngineEdges(nodes, rawEdges);
   const steps: SimulationStep[] = [];
   const errors: string[] = [];
   const variables: Record<string, string> = {
@@ -225,42 +201,19 @@ export function simulateFlow(
       }
 
       case "condition": {
-        const conditions = (data.conditions as Array<{
-          field: string;
-          operator: string;
-          value: string;
-        }>) || [];
-        const logic = (data.logic as string) || "and";
-
-        const results = conditions.map((c) => {
-          let fieldValue: string | undefined;
-
-          if (c.field === "platform") {
-            fieldValue = "instagram"; // simulated
-          } else if (c.field === "is_subscribed") {
-            fieldValue = String(config.mockContact?.isSubscribed ?? true);
-          } else if (c.field.startsWith("tag:")) {
-            const tagName = c.field.replace("tag:", "");
-            fieldValue = String(
-              config.mockContact?.tags?.includes(tagName) ?? false
-            );
-          } else if (c.field === "has_tag") {
-            // Simple tag check: value is the tag name
-            fieldValue = String(
-              config.mockContact?.tags?.includes(c.value) ?? false
-            );
-          } else if (c.field.startsWith("variable:")) {
-            const varName = c.field.replace("variable:", "");
-            fieldValue = variables[varName];
-          } else {
-            fieldValue = config.mockContact?.customFields?.[c.field];
-          }
-
-          return evaluateCondition(fieldValue, c.operator, c.value);
+        const conditions = (data.conditions as ConditionRule[]) || [];
+        const passed = evaluateConditions(conditions, data.logic as string | undefined, {
+          platform: "instagram", // simulated
+          isSubscribed: config.mockContact?.isSubscribed ?? true,
+          tags: config.mockContact?.tags ?? [],
+          customFields: config.mockContact?.customFields ?? {},
+          variable: (name) => {
+            const value = resolvePath(variables, name);
+            if (value === null || value === undefined) return undefined;
+            return typeof value === "object" ? JSON.stringify(value) : String(value);
+          },
+          lastInteractionAt: new Date().toISOString(),
         });
-
-        const passed =
-          logic === "and" ? results.every(Boolean) : results.some(Boolean);
 
         steps.push({
           nodeId: node.id,
@@ -269,7 +222,7 @@ export function simulateFlow(
           result: {
             type: "condition",
             conditions: conditions.map(
-              (c) => `${c.field} ${c.operator} "${c.value}"`
+              (c) => `${c.field}${c.key ? ` ${c.key}` : ""} ${c.operator} "${c.value}"`
             ),
             result: passed,
             path: passed ? "true" : "false",

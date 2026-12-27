@@ -1,4 +1,4 @@
-import { isActionNodeType, toEngineNode } from "./flow-engine/normalize-nodes";
+import { isActionNodeType, toEngineEdges, toEngineNode } from "./flow-engine/normalize-nodes";
 
 /**
  * Checks a flow graph before it is saved or published. Pure: references to
@@ -133,7 +133,8 @@ export function validateFlow(rawNodes: unknown, rawEdges: unknown, ctx: Validate
   // ── Edges ────────────────────────────────────────────────────────────────────
   const out = new Map<string, Array<{ target: string; handle: string | null }>>();
   const incoming = new Map<string, number>();
-  for (const raw of rawEdges) {
+  // The editor names some outputs differently; check what the engine will follow.
+  for (const raw of toEngineEdges(rawNodes, rawEdges)) {
     if (!isObj(raw)) {
       add("error", "edge_not_object", "Every edge must be an object", { structural: true });
       continue;
@@ -212,6 +213,9 @@ export function validateFlow(rawNodes: unknown, rawEdges: unknown, ctx: Validate
         for (const c of cs) {
           if (!str(c?.field)) add("error", "condition_no_field", `Condition "${id}" has a rule without a field`, here);
           if (!CONDITION_OPS.includes(str(c?.operator))) add("error", "condition_bad_operator", `Condition "${id}": unknown operator "${str(c?.operator)}"`, here);
+          if ((c?.field === "custom_field" || c?.field === "variable") && !str(c?.key)) {
+            add("error", "condition_no_key", `Condition "${id}": choose which ${c.field === "variable" ? "variable" : "custom field"} to check`, here);
+          }
         }
         const handles = (out.get(id) ?? []).map((e) => e.handle);
         if (!handles.includes("true") || !handles.includes("false")) {
@@ -281,6 +285,7 @@ export function validateFlow(rawNodes: unknown, rawEdges: unknown, ctx: Validate
       case "commentReply":
       case "privateReply":
         if (!str(d.text)) add("error", "reply_empty", `Node "${id}" has no text`, here);
+        if (type === "privateReply" && str(d.imageUrl)) add("warning", "private_reply_image", `Node "${id}": a private reply only carries text, so its image is not sent`, here);
         if (!hasCommentTrigger) add("warning", "reply_without_comment_trigger", `Node "${id}" replies to a comment, but no trigger starts from comments`, here);
         break;
       case "aiResponse":

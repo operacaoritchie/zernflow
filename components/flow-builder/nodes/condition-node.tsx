@@ -4,15 +4,12 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { GitBranch } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n/provider";
+import { toEditorRule, type ConditionRule } from "@/lib/flow-engine/conditions";
 import { NodeAnalyticsBadge } from "../node-analytics-badge";
 
 export interface ConditionNodeProps {
   label?: string;
-  conditions?: Array<{
-    field: string;
-    operator: string;
-    value: string;
-  }>;
+  conditions?: ConditionRule[];
   logic?: "and" | "or";
 }
 
@@ -29,7 +26,7 @@ export function ConditionNode({ id, data, selected }: NodeProps) {
   const nodeData = data as ConditionNodeProps;
   const t = useT("builder");
   const label = nodeData.label || t("nodeTypes.condition");
-  const conditions = nodeData.conditions || [];
+  const conditions = (nodeData.conditions || []).map(toEditorRule);
   const logic = nodeData.logic || "and";
 
   return (
@@ -60,7 +57,7 @@ export function ConditionNode({ id, data, selected }: NodeProps) {
                     {t(`logic.${logic}`)}{" "}
                   </span>
                 )}
-                {c.field} {c.operator === "contains" || c.operator === "exists" ? t(`operators.${c.operator}`) : c.operator === "is_phone" ? t("operatorOptions.is_phone") : operatorLabels[c.operator] || c.operator} {c.value}
+                {c.key || t(`fields.${c.field}`)} {c.operator === "contains" || c.operator === "exists" ? t(`operators.${c.operator}`) : c.operator === "is_phone" ? t("operatorOptions.is_phone") : operatorLabels[c.operator] || c.operator} {c.value}
               </p>
             ))}
             {conditions.length > 2 && (

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isPhone } from "./phone";
+import { evaluateConditions } from "./conditions";
 import { validateFieldValue } from "@/lib/field-validation";
 import { insideMessagingWindow } from "@/lib/messaging-window";
 import type { Database, Json } from "@/lib/types/database";
@@ -15,6 +15,7 @@ import type {
   SetFieldNodeData,
   HttpRequestNodeData,
   GoToFlowNodeData,
+  HumanTakeoverNodeData,
   ABSplitNodeData,
   CommentReplyNodeData,
   PrivateReplyNodeData,
@@ -30,12 +31,13 @@ import { requestPublicUrl } from "./request-public-url";
 import { normalizeWhatsAppPhone, sendTemplate } from "@/lib/whatsapp-templates";
 import { dispatchWebhookEvent } from "@/lib/webhook-dispatcher";
 import { queueCrmLead } from "@/lib/crm-lead";
-import { toEngineNodes } from "./normalize-nodes";
+import { toEngineEdges, toEngineNodes } from "./normalize-nodes";
 
+/** Returns whether the flow ran (false: not published, or nothing to run). */
 export async function executeFlow(
   supabase: SupabaseClient<Database>,
   context: FlowExecutionContext
-) {
+): Promise<boolean> {
   // Ensure variables always exists so nodes (aiResponse, httpRequest) can write
   // outputs even when the trigger passed none (e.g. DM-triggered flows).
   context.variables ??= {};
@@ -59,7 +61,8 @@ export async function executeFlow(
     .single();
 
   if (activeSession) {
-    return resumeSession(supabase, activeSession, context);
+    await resumeSession(supabase, activeSession, context);
+    return true;
   }
 
   // Load flow
@@ -70,10 +73,10 @@ export async function executeFlow(
     .eq("status", "published")
     .single();
 
-  if (!flow) return;
+  if (!flow) return false;
 
   const nodes = toEngineNodes(flow.nodes as unknown as FlowNode[]);
-  const edges = flow.edges as unknown as FlowEdge[];
+  const edges = toEngineEdges(nodes, flow.edges as unknown as FlowEdge[]);
 
   // Get channel platform and late_account_id
   const { data: channel } = await supabase
@@ -125,11 +128,12 @@ export async function executeFlow(
       channel_id: context.channelId,
       status: "active",
       variables: context.variables || {},
+      flow_stack: (context.flowStack ?? []) as unknown as Json,
     })
     .select("id")
     .single();
 
-  if (!session) return;
+  if (!session) return false;
 
   // Track flow_started
   await supabase.from("analytics_events").insert({
@@ -150,16 +154,17 @@ export async function executeFlow(
 
   // Find the trigger node (entry point)
   const triggerNode = nodes.find((n) => n.type === "trigger");
-  if (!triggerNode) return;
+  if (!triggerNode) return false;
 
   // Get the first connected node
   const firstEdge = edges.find((e) => e.source === triggerNode.id);
-  if (!firstEdge) return;
+  if (!firstEdge) return false;
 
   const startNode = nodes.find((n) => n.id === firstEdge.target);
-  if (!startNode) return;
+  if (!startNode) return false;
 
   await traverseNodes(supabase, session.id, startNode, nodes, edges, context, 0);
+  return true;
 }
 
 const MAX_TRAVERSAL_DEPTH = 50;
@@ -211,7 +216,7 @@ export async function resumeSession(
   }
 
   const nodes = toEngineNodes(flow.nodes as unknown as FlowNode[]);
-  const edges = flow.edges as unknown as FlowEdge[];
+  const edges = toEngineEdges(nodes, flow.edges as unknown as FlowEdge[]);
 
   const { data: channel } = await supabase
     .from("channels")
@@ -238,6 +243,7 @@ export async function resumeSession(
   }
 
   context.variables = (session.variables as Record<string, string>) || {};
+  context.flowStack = (session.flow_stack as FlowExecutionContext["flowStack"]) ?? [];
 
   // The resume is driven by a fresh reply; make {{message}} reflect it.
   if (context.incomingMessage.text) {
@@ -283,13 +289,13 @@ export async function resumeSession(
     ? edges.find((e) => e.source === currentNode.id && e.sourceHandle === opts.handle)
     : defaultEdge(edges, currentNode.id);
   if (!nextEdge) {
-    await completeSession(supabase, session.id);
+    await completeSession(supabase, session.id, context);
     return;
   }
 
   const nextNode = nodes.find((n) => n.id === nextEdge.target);
   if (!nextNode) {
-    await completeSession(supabase, session.id);
+    await completeSession(supabase, session.id, context);
     return;
   }
 
@@ -328,7 +334,7 @@ async function traverseNodes(
 ) {
   if (depth >= MAX_TRAVERSAL_DEPTH) {
     console.error(`Flow traversal exceeded max depth (${MAX_TRAVERSAL_DEPTH}), stopping. Flow: ${context.flowId}`);
-    await completeSession(supabase, sessionId);
+    await completeSession(supabase, sessionId, context);
     return;
   }
   // Update current node
@@ -380,13 +386,13 @@ async function traverseNodes(
   }
 
   if (!nextEdge) {
-    await completeSession(supabase, sessionId);
+    await completeSession(supabase, sessionId, context);
     return;
   }
 
   const nextNode = nodes.find((n) => n.id === nextEdge!.target);
   if (!nextNode) {
-    await completeSession(supabase, sessionId);
+    await completeSession(supabase, sessionId, context);
     return;
   }
 
@@ -438,7 +444,7 @@ async function executeNode(
     case "goToFlow":
       return executeGoToFlow(supabase, node.data as GoToFlowNodeData, context, sessionId);
     case "humanTakeover":
-      return executeHumanTakeover(supabase, context, sessionId);
+      return executeHumanTakeover(supabase, node.data as HumanTakeoverNodeData, context, sessionId);
     case "subscribe":
     case "unsubscribe":
       return executeSubscription(supabase, type as "subscribe" | "unsubscribe", context);
@@ -708,68 +714,28 @@ async function executeCondition(
 
   if (!contact) return "handle:false";
 
-  const results = data.conditions.map((condition) => {
-    let fieldValue: string | undefined;
+  const tags = (contact.contact_tags ?? []) as Array<{ tags: { name: string } | null }>;
+  const customFields = (contact.contact_custom_fields ?? []) as Array<{
+    value: string;
+    custom_field_definitions: { slug: string } | null;
+  }>;
 
-    // Check built-in fields
-    if (condition.field === "platform") {
-      fieldValue = context.platform;
-    } else if (condition.field === "is_subscribed") {
-      fieldValue = String(contact.is_subscribed);
-    } else if (condition.field.startsWith("tag:")) {
-      const tagName = condition.field.replace("tag:", "");
-      const hasTags = Array.isArray(contact.contact_tags);
-      const hasTag = hasTags && (contact.contact_tags as Array<{ tags: { name: string } | null }>).some(
-        (ct) => ct.tags?.name === tagName
-      );
-      fieldValue = String(hasTag);
-    } else if (condition.field.startsWith("variable:")) {
-      const varName = condition.field.replace("variable:", "");
-      fieldValue = context.variables?.[varName];
-    } else {
-      // Check custom fields
-      const customFields = contact.contact_custom_fields as Array<{
-        value: string;
-        custom_field_definitions: { slug: string } | null;
-      }> | null;
-      const field = customFields?.find(
-        (f) => f.custom_field_definitions?.slug === condition.field
-      );
-      fieldValue = field?.value;
-    }
-
-    return evaluateCondition(fieldValue, condition.operator, condition.value);
+  const passed = evaluateConditions(data.conditions, data.logic, {
+    platform: context.platform,
+    isSubscribed: contact.is_subscribed,
+    tags: tags.flatMap((t) => (t.tags ? [t.tags.name] : [])),
+    customFields: Object.fromEntries(
+      customFields.flatMap((f) => (f.custom_field_definitions ? [[f.custom_field_definitions.slug, f.value]] : []))
+    ),
+    variable: (name) => {
+      const value = resolveVariablePath(context.variables ?? {}, name);
+      if (value === null || value === undefined) return undefined;
+      return typeof value === "object" ? JSON.stringify(value) : String(value);
+    },
+    lastInteractionAt: contact.last_interaction_at,
   });
 
-  const passed =
-    data.logic === "and" ? results.every(Boolean) : results.some(Boolean);
-
   return passed ? "handle:true" : "handle:false";
-}
-
-function evaluateCondition(
-  actual: string | undefined,
-  operator: string,
-  expected: string
-): boolean {
-  switch (operator) {
-    case "equals":
-      return actual === expected;
-    case "not_equals":
-      return actual !== expected;
-    case "contains":
-      return actual?.includes(expected) || false;
-    case "exists":
-      return actual !== undefined && actual !== null && actual !== "";
-    case "gt":
-      return Number(actual) > Number(expected);
-    case "lt":
-      return Number(actual) < Number(expected);
-    case "is_phone":
-      return isPhone(actual);
-    default:
-      return false;
-  }
 }
 
 async function executeDelay(
@@ -999,24 +965,41 @@ async function executeHttpRequest(
   }
 }
 
+/** Jumps in one run before flows that call each other are stopped. */
+const MAX_FLOW_JUMPS = 10;
+
 async function executeGoToFlow(
   supabase: SupabaseClient<Database>,
   data: GoToFlowNodeData,
   context: FlowExecutionContext,
-  _sessionId: string
+  sessionId: string
 ) {
-  // Execute the target flow
-  await executeFlow(supabase, {
-    ...context,
-    flowId: data.flowId,
-  });
-  // If returnAfter is true, the current flow will continue after the target flow completes
-  // For now, we just stop the current traversal
+  const stack = context.flowStack ?? [];
+  const jumps = (context.flowJumps ?? 0) + 1;
+
+  let started = false;
+  if (jumps > MAX_FLOW_JUMPS || stack.length >= MAX_FLOW_JUMPS) {
+    console.error(`Go To Flow exceeded ${MAX_FLOW_JUMPS} jumps, stopping. Flow: ${context.flowId}`);
+  } else {
+    started = await executeFlow(supabase, {
+      ...context,
+      flowId: data.flowId,
+      flowJumps: jumps,
+      // With "return after", the target flow comes back to this session when it
+      // ends, even if it waits for replies in between (see completeSession).
+      flowStack: data.returnAfter ? [...stack, { sessionId }] : stack,
+    });
+  }
+
+  // Nothing will ever come back from a flow that did not start: go on here.
+  if (!started && (data.returnAfter || stack.length > 0)) return;
+
   return "pause";
 }
 
 async function executeHumanTakeover(
   supabase: SupabaseClient<Database>,
+  data: HumanTakeoverNodeData,
   context: FlowExecutionContext,
   sessionId: string
 ) {
@@ -1035,7 +1018,54 @@ async function executeHumanTakeover(
     })
     .eq("id", sessionId);
 
+  const note = interpolateVariables(data.message ?? "", context.variables || {}).trim();
+  if (note) await saveTakeoverNote(supabase, note, context);
+
   return "pause";
+}
+
+/**
+ * Saves the node's note where the team reads notes in the inbox. Notes belong to
+ * a person, so it is signed by whoever last published the flow (or the
+ * workspace's first member) and names the flow. Never stops the handover.
+ */
+async function saveTakeoverNote(
+  supabase: SupabaseClient<Database>,
+  note: string,
+  context: FlowExecutionContext
+) {
+  const { data: flow } = await supabase.from("flows").select("name").eq("id", context.flowId).maybeSingle();
+  const { data: version } = await supabase
+    .from("flow_versions")
+    .select("published_by")
+    .eq("flow_id", context.flowId)
+    .order("version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let userId = version?.published_by;
+  if (!userId) {
+    const { data: member } = await supabase
+      .from("workspace_members")
+      .select("user_id")
+      .eq("workspace_id", context.workspaceId)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    userId = member?.user_id;
+  }
+  if (!userId) {
+    console.error(`Handover note not saved for conversation ${context.conversationId}: no workspace member`);
+    return;
+  }
+
+  const { error } = await supabase.from("conversation_notes").insert({
+    conversation_id: context.conversationId,
+    workspace_id: context.workspaceId,
+    user_id: userId,
+    content: `[${flow?.name ?? "Flow"}] ${note}`.slice(0, 2000),
+  });
+  if (error) console.error(`Handover note not saved for conversation ${context.conversationId}:`, error);
 }
 
 async function executeSubscription(
@@ -1170,9 +1200,7 @@ async function executePrivateReply(
       conversation_id: context.conversationId,
       direction: "outbound",
       text,
-      attachments: data.imageUrl
-        ? [{ type: "image", url: data.imageUrl }]
-        : null,
+      attachments: null,
       sent_by_flow_id: context.flowId,
       status: "sent",
     });
@@ -1190,7 +1218,8 @@ async function executePrivateReply(
 
 async function completeSession(
   supabase: SupabaseClient<Database>,
-  sessionId: string
+  sessionId: string,
+  context: FlowExecutionContext
 ) {
   // Only an active session can complete: a concurrent cancel (e.g. the cron's
   // stranded-session settle) must not be overwritten to completed. Zero rows
@@ -1200,7 +1229,7 @@ async function completeSession(
     .update({ status: "completed" })
     .eq("id", sessionId)
     .eq("status", "active")
-    .select("flow_id, contact_id, channel_id")
+    .select("flow_id, contact_id, channel_id, flow_stack")
     .single();
 
   if (session) {
@@ -1225,7 +1254,36 @@ async function completeSession(
         channelId: session.channel_id,
       }).catch(() => {});
     }
+
+    await returnToCaller(supabase, session.flow_stack as FlowExecutionContext["flowStack"], context);
   }
+}
+
+/** Continues the flow that called this one with "return after", if any. */
+async function returnToCaller(
+  supabase: SupabaseClient<Database>,
+  stack: FlowExecutionContext["flowStack"],
+  context: FlowExecutionContext
+) {
+  const caller = stack?.[stack.length - 1];
+  if (!caller) return;
+
+  const { data: session } = await supabase
+    .from("flow_sessions")
+    .select("*")
+    .eq("id", caller.sessionId)
+    .eq("status", "active")
+    .maybeSingle();
+  if (!session) return;
+
+  // What the called flow collected is available from here on.
+  const variables = { ...((session.variables ?? {}) as Record<string, string>), ...(context.variables ?? {}) };
+  await supabase
+    .from("flow_sessions")
+    .update({ variables: variables as Json })
+    .eq("id", session.id);
+
+  await resumeSession(supabase, { ...session, variables: variables as Json }, { ...context, flowId: session.flow_id });
 }
 
 async function executeEnrollSequence(

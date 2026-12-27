@@ -348,7 +348,7 @@
       "platform": "Platform",
       "variable": "Variable",
       "is_subscribed": "Is Subscribed",
-      "last_interaction": "Last Interaction"
+      "last_interaction": "Hours since last interaction"
     },
     "operatorOptions": {
       "equals": "equals",
@@ -367,7 +367,12 @@
       "valuePlaceholder": "Value...",
       "add": "Add Condition",
       "hint": "Add conditions to create branching logic. Contacts matching the conditions go to the “Yes” path, others go to “No”.",
-      "conditionsWord": "conditions"
+      "conditionsWord": "conditions",
+      "selectField": "Select a field...",
+      "variablePlaceholder": "Variable name",
+      "tagPlaceholder": "Tag name",
+      "hoursPlaceholder": "Hours",
+      "noFields": "No custom fields yet. Create one in Settings."
     },
     "ai": {
       "systemPrompt": "System Prompt",
