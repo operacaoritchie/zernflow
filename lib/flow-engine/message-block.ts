@@ -107,11 +107,22 @@ export function optionsOf(block: MessageBlock): Option[] {
   return options;
 }
 
-/** What a tap sends back: enough to find the output it belongs to, even days later. */
-export const optionPayload = (flowId: string, nodeId: string, handle: string) => `zf:${flowId}:${nodeId}:${handle}`;
+/**
+ * What a tap sends back: enough to find the output it belongs to, even days
+ * later. The prefix differs from Zerncrm's ("zf:"), which gets the same events.
+ */
+export const optionPayload = (flowId: string, nodeId: string, handle: string) => `znf:${flowId}:${nodeId}:${handle}`;
+
+/** The payload of a tap in Zernio's message metadata: WhatsApp sends it as interactiveId. */
+export function tapPayload(metadata: Record<string, unknown> | null | undefined): string | undefined {
+  const found = ["postbackPayload", "quickReplyPayload", "callbackData", "interactiveId"]
+    .map((key) => metadata?.[key])
+    .find((value) => typeof value === "string" && value);
+  return found as string | undefined;
+}
 
 export function parseOptionPayload(payload: string | null | undefined) {
-  const match = /^zf:([^:]+):(.+):(opt-[^:]+)$/.exec(payload ?? "");
+  const match = /^znf:([^:]+):(.+):(opt-[^:]+)$/.exec(payload ?? "");
   return match ? { flowId: match[1], nodeId: match[2], handle: match[3] } : null;
 }
 

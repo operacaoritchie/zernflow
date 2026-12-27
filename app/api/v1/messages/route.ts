@@ -65,7 +65,8 @@ export async function GET(request: NextRequest) {
     const messages = zernioMessages.map((m: any) => ({
       id: m.id,
       conversation_id: conversationId,
-      direction: m.direction === "outbound" ? "outbound" : "inbound",
+      // Zernio answers "incoming" or "outgoing" here.
+      direction: ["outgoing", "outbound"].includes(m.direction) ? "outbound" : "inbound",
       text: m.text ?? m.message ?? null,
       attachments: m.attachments?.length ? m.attachments : null,
       quick_reply_payload: null,
