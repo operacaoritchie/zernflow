@@ -1,21 +1,42 @@
 /** Tiny in-memory stand-in for the Supabase client, for tests only. */
 type Row = Record<string, unknown>;
 
+/** Tables whose real primary key is a pair of columns: they have no `id`, and asking for one is an error. */
+const PAIR_KEYS: Record<string, string[]> = {
+  contact_custom_fields: ["contact_id", "field_id"],
+  contact_tags: ["contact_id", "tag_id"],
+};
+
 export function fakeDb(tables: Record<string, Row[]>) {
   let seq = 0;
-  const writes: Array<{ table: string; op: "insert" | "update"; values: unknown }> = [];
+  const writes: Array<{ table: string; op: "insert" | "update" | "upsert"; values: unknown }> = [];
 
   const from = (table: string) => {
     const rows = (tables[table] ??= []);
-    let op: "select" | "insert" | "update" | "delete" = "select";
+    let op: "select" | "insert" | "update" | "upsert" | "delete" = "select";
+    const pair = PAIR_KEYS[table];
+    let badColumn = false;
+    const uses = (column: string) => {
+      if (pair && column.trim() === "id") badColumn = true;
+    };
     let payload: unknown;
     const filters: Array<(r: Row) => boolean> = [];
     let one: "single" | "maybe" | null = null;
 
     const exec = () => {
+      if (badColumn) return { data: null, error: { message: `column ${table}.id does not exist` } };
+      if (op === "upsert") {
+        for (const v of (Array.isArray(payload) ? payload : [payload]) as Row[]) {
+          const cur = pair && rows.find((r) => pair.every((k) => r[k] === v[k]));
+          if (cur) Object.assign(cur, v);
+          else rows.push({ ...v });
+        }
+        writes.push({ table, op, values: payload });
+        return finish(rows);
+      }
       if (op === "insert") {
         const list = (Array.isArray(payload) ? payload : [payload]) as Row[];
-        const made = list.map((v) => ({ id: `gen-${++seq}`, created_at: "2026-11-28T12:00:00.000Z", updated_at: "2026-11-28T12:00:00.000Z", ...v }));
+        const made = list.map((v) => ({ ...(pair ? {} : { id: `gen-${++seq}` }), created_at: "2026-11-28T12:00:00.000Z", updated_at: "2026-11-28T12:00:00.000Z", ...v }));
         rows.push(...made);
         writes.push({ table, op, values: payload });
         return finish(made);
@@ -38,11 +59,12 @@ export function fakeDb(tables: Record<string, Row[]>) {
     };
 
     const q: Record<string, unknown> = {
-      select: () => q,
+      select: (cols?: string) => (cols?.split(",").forEach(uses), q),
+      upsert: (v: unknown) => ((op = "upsert"), (payload = v), q),
       insert: (v: unknown) => ((op = "insert"), (payload = v), q),
       delete: () => ((op = "delete"), q),
       update: (v: unknown) => ((op = "update"), (payload = v), q),
-      eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), q),
+      eq: (k: string, v: unknown) => (uses(k), filters.push((r) => r[k] === v), q),
       neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
       in: (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), q),
       limit: () => q,
