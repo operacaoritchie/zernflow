@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { executeFlow, expectsMessage } from "@/lib/flow-engine/engine";
-import { parseOptionPayload } from "@/lib/flow-engine/message-block";
+import { parseOptionPayload, tapPayload } from "@/lib/flow-engine/message-block";
 import { matchTrigger } from "@/lib/flow-engine/trigger-matcher";
 import { resolveWebhookSecret, verifyWebhookSignature } from "@/lib/zernio-webhook";
 import { upsertContactForSender } from "@/lib/inbox-sync";
@@ -59,6 +59,11 @@ interface WebhookPayload {
     callbackData?: string;
     postbackPayload?: string;
     postbackTitle?: string;
+    /** WhatsApp: id of the tapped button or list row. */
+    interactiveId?: string;
+    interactiveType?: string;
+    /** The platform sent something with nothing to show, such as an empty card. */
+    noRenderableContent?: boolean;
   };
   timestamp: string;
 }
@@ -346,6 +351,10 @@ async function processMessageEvent(
 
   // ── Flow engine ───────────────────────────────────────────────────────────
 
+  // Instagram follows a phone number with an empty card, as a second message.
+  // It is not a reply: a flow waiting for the number read it as an invalid one.
+  if (!msg.text && metadata?.noRenderableContent) return;
+
   // Opt-out / opt-in keywords work even when a person took over the chat.
   const handled = await handleGlobalKeywords(supabase, channel, contactId, msg.text || undefined, conv.id);
 
@@ -354,7 +363,8 @@ async function processMessageEvent(
       text: msg.text || metadata?.postbackTitle || undefined,
       postbackPayload: metadata?.postbackPayload || undefined,
       quickReplyPayload: metadata?.quickReplyPayload || undefined,
-      callbackData: metadata?.callbackData || undefined,
+      // WhatsApp taps come as interactiveId; the engine reads them the same way.
+      callbackData: metadata?.callbackData || metadata?.interactiveId || undefined,
       sender: {
         id: msg.sender.id,
         name: msg.sender.name,
@@ -390,9 +400,7 @@ async function processMessageEvent(
 
       // A tapped button leads to its own output, whichever step the contact is
       // on now. When it is the waiting step's own button, that step takes it.
-      const tap = parseOptionPayload(
-        incomingMessage.postbackPayload || incomingMessage.quickReplyPayload || incomingMessage.callbackData
-      );
+      const tap = parseOptionPayload(tapPayload(metadata));
       if (tap && !(openSession?.flow_id === tap.flowId && openSession.current_node_id === tap.nodeId)) {
         try {
           if (await executeFlow(supabase, { ...run, triggerId: "", flowId: tap.flowId }, tap)) return;

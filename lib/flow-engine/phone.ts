@@ -1,3 +1,6 @@
+/** Digits only, without the "00" that stands for "+" in numbers from abroad. */
+export const phoneDigits = (text: string): string => text.replace(/\D/g, "").replace(/^00/, "");
+
 /**
  * True when the text looks like a phone number: 10 to 13 digits once spaces,
  * dashes, dots, parentheses and a leading "+" are removed. Covers Brazilian
@@ -9,6 +12,6 @@ export function isPhone(text: string | undefined | null): boolean {
   if (!text) return false;
   const trimmed = text.trim();
   if (!/^\+?[\d\s().-]+$/.test(trimmed)) return false;
-  const digits = trimmed.replace(/\D/g, "");
+  const digits = phoneDigits(trimmed);
   return digits.length >= 10 && digits.length <= 13;
 }

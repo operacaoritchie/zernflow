@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findOption, optionPayload, optionsOf, parseOptionPayload, withOptionIds } from "./message-block";
+import { findOption, optionPayload, tapPayload, optionsOf, parseOptionPayload, withOptionIds } from "./message-block";
 
 const data = {
   messages: [
@@ -22,6 +22,19 @@ describe("options of a message block", () => {
     expect(parseOptionPayload(optionPayload("f1", "node_1_2", "opt-a"))).toEqual({ flowId: "f1", nodeId: "node_1_2", handle: "opt-a" });
     expect(parseOptionPayload("GET_STARTED")).toBeNull();
     expect(parseOptionPayload(undefined)).toBeNull();
+  });
+  it("reads a tap from where each platform puts it", () => {
+    // Real shape of a WhatsApp button tap, as Zernio delivers it.
+    expect(tapPayload({ interactiveType: "button_reply", interactiveId: "x1" })).toBe("x1");
+    expect(tapPayload({ postbackPayload: "x2" })).toBe("x2");
+    expect(tapPayload({ quickReplyPayload: "x3" })).toBe("x3");
+    expect(tapPayload({ callbackData: "x4" })).toBe("x4");
+    expect(tapPayload({ storyReply: {} })).toBeUndefined();
+    expect(tapPayload(undefined)).toBeUndefined();
+  });
+  it("leaves alone the buttons of Zerncrm, which answers on the same accounts", () => {
+    expect(parseOptionPayload("zf:30566e48-75df-4a98-a3cd-0e9a4004d488:hora:h13")).toBeNull();
+    expect(optionPayload("f1", "n", "opt-a")).not.toMatch(/^zf:/);
   });
   it.each([
     ["the tap", { payload: optionPayload("f1", "n", "opt-2q1") }, "opt-2q1"],
