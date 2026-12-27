@@ -1,6 +1,7 @@
 import { getWorkspace } from "@/lib/workspace";
 import { createServiceClient } from "@/lib/supabase/server";
 import { SettingsView } from "./settings-view";
+import { readWorkspaceIcon } from "@/lib/workspace-icon";
 import { parseSendingSettings } from "@/lib/workspace-settings";
 import { parseLoginSettings, summarizeLoginUsage } from "@/lib/mcp/login-settings";
 import type { LoginUsageView } from "@/components/settings/mcp-login";
@@ -35,6 +36,7 @@ export default async function SettingsPage() {
       workspace={{
         id: workspace.id,
         name: workspace.name,
+        icon: readWorkspaceIcon(workspace.settings),
         hasApiKey: !!workspace.late_api_key_encrypted,
         hasAiKey: !!workspace.ai_api_key,
         globalKeywords: (workspace.global_keywords as string[]) ?? [],

@@ -848,7 +848,8 @@
     "noWorkspaceAccess": "Sin acceso a este espacio de trabajo",
     "noPermission": "Solo el dueño o un admin puede hacer esto.",
     "invalidQuietHours": "Horario de envío o zona horaria no válidos.",
-    "sequenceInvalid": "La secuencia todavía no se puede activar:"
+    "sequenceInvalid": "La secuencia todavía no se puede activar:",
+    "invalidIcon": "Elige un emoji o una imagen PNG, JPG o WebP."
   },
   "flows": {
     "title": "Flujos",
@@ -1307,6 +1308,15 @@
     "subtitle": "Administra la configuración de tu espacio de trabajo",
     "general": "General",
     "workspaceName": "Nombre del espacio de trabajo",
+    "icon": {
+      "label": "Imagen o emoji",
+      "hint": "Aparece junto al nombre del espacio de trabajo y en la pantalla de inicio de sesión. La imagen se recorta en cuadrado.",
+      "upload": "Subir imagen",
+      "reset": "Volver al predeterminado",
+      "other": "Otro emoji",
+      "saved": "Guardado.",
+      "unreadable": "No se pudo abrir esa imagen. Prueba con un archivo PNG o JPG."
+    },
     "language": "Idioma de la interfaz",
     "languageHint": "Se guarda en tu cuenta y se usa en todos los dispositivos donde inicies sesión.",
     "connectionFailed": "Error de conexión ({status})",
