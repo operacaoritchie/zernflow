@@ -1,3 +1,4 @@
+import { MAX_PAUSE_SECONDS, optionsOf, questionOf, type MessageBlock } from "./flow-engine/message-block";
 import { isActionNodeType, toEngineEdges, toEngineNode } from "./flow-engine/normalize-nodes";
 
 /**
@@ -75,6 +76,10 @@ function validHandles(type: string, data: Obj): Set<string> {
   if (type === "abSplit") {
     const paths = Array.isArray(data.paths) ? data.paths : [];
     return new Set(paths.map((p) => str((p as Obj)?.name)).filter(Boolean));
+  }
+  if (type === "sendMessage") {
+    const block = data as MessageBlock;
+    return new Set([...optionsOf(block).map((o) => o.handle), ...(questionOf(block) ? ["timeout"] : [])]);
   }
   return new Set(OUTCOME_HANDLES[type] ?? []);
 }
@@ -191,12 +196,25 @@ export function validateFlow(rawNodes: unknown, rawEdges: unknown, ctx: Validate
     switch (type) {
       case "sendMessage": {
         const msgs = Array.isArray(d.messages) ? (d.messages as Obj[]) : [];
-        if (msgs.length === 0 || !msgs.some((m) => str(m?.text) || str(m?.imageUrl) || isObj(m?.carousel))) {
+        if (msgs.length === 0 || !msgs.some((m) => str(m?.text) || str(m?.imageUrl) || str(m?.mediaUrl) || isObj(m?.carousel))) {
           add("error", "message_empty", `Message node "${id}" has nothing to send`, here);
         }
+        const question = msgs.findIndex((m) => m?.kind === "question");
+        if (question >= 0) {
+          const q = msgs[question];
+          if (!str(q.text)) add("error", "question_empty", `Message node "${id}": the question has no text`, here);
+          if (question < msgs.length - 1) add("error", "question_not_last", `Message node "${id}": the question must be the last content, because the block waits for the answer there`, here);
+          const slug = str(q.fieldSlug);
+          if (slug && ctx.fieldTypes && !ctx.fieldTypes.has(slug)) add("error", "field_not_found", `Field "${slug}" (node "${id}") does not exist; create it first`, here);
+        }
         msgs.forEach((m) => {
+          if (m?.kind === "delay" && !(Number(m.seconds) > 0 && Number(m.seconds) <= MAX_PAUSE_SECONDS)) {
+            add("error", "content_delay_invalid", `Message node "${id}": a pause inside the block goes from 1 to ${MAX_PAUSE_SECONDS} seconds; use a Delay node for more`, here);
+          }
           const qr = Array.isArray(m?.quickReplies) ? (m.quickReplies as Obj[]) : [];
           const bt = Array.isArray(m?.buttons) ? (m.buttons as Obj[]) : [];
+          if (qr.length > 0 && bt.length > 0) add("warning", "buttons_and_quick_replies", `Node "${id}": use buttons or quick replies in a message, not both`, here);
+          if ([...qr, ...bt].some((o) => !str(o?.title))) add("error", "option_no_title", `Node "${id}": a button or quick reply has no text`, here);
           if (qr.length > 13) add("warning", "too_many_quick_replies", `Node "${id}": more than 13 quick replies`, here);
           if (bt.length > 3) add("warning", "too_many_buttons", `Node "${id}": more than 3 buttons`, here);
           if (qr.some((q) => str(q?.title).length > 20)) add("warning", "quick_reply_title_long", `Node "${id}": a quick reply title is longer than 20 characters`, here);
@@ -321,7 +339,10 @@ export function validateFlow(rawNodes: unknown, rawEdges: unknown, ctx: Validate
       const c = color.get(e.target) ?? 0;
       if (c === 1) {
         const cycle = path.slice(path.indexOf(e.target));
-        const waits = cycle.some((n) => ["delay", "smartDelay"].includes(typeOf(nodes.get(n)!)));
+        const waits = cycle.some((n) => {
+          const node = nodes.get(n)!;
+          return ["delay", "smartDelay"].includes(typeOf(node)) || (typeOf(node) === "sendMessage" && !!questionOf(dataOf(node) as MessageBlock));
+        });
         const key = [...cycle].sort().join(",");
         if (!waits && !reported.has(key)) {
           reported.add(key);

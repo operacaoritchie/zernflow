@@ -1,31 +1,10 @@
 import type { Platform } from "@/lib/types/database";
+import type { MessageCard, MessageItem, MessageOption } from "./message-block";
 
-interface QuickReply {
-  title: string;
-  payload: string;
-}
-
-interface Button {
-  title: string;
-  type: "postback" | "url";
-  payload?: string;
-  url?: string;
-}
-
-interface CarouselElement {
-  imageUrl?: string;
-  title: string;
-  subtitle?: string;
-  buttons?: Button[];
-}
-
-interface MessageContent {
-  text?: string;
-  imageUrl?: string;
-  quickReplies?: QuickReply[];
-  buttons?: Button[];
-  carousel?: { elements: CarouselElement[] };
-}
+type QuickReply = MessageOption;
+type Button = MessageOption;
+type CarouselElement = MessageCard;
+type MessageContent = Pick<MessageItem, "text" | "imageUrl" | "quickReplies" | "buttons" | "carousel">;
 
 interface AdaptedMessage {
   text: string;
@@ -102,7 +81,7 @@ function adaptForMeta(content: MessageContent): AdaptedMessage {
         subtitle: el.subtitle,
         imageUrl: el.imageUrl,
         buttons: el.buttons?.map((btn) => ({
-          type: btn.type,
+          type: btn.type ?? "postback",
           title: btn.title,
           url: btn.url,
           payload: btn.payload,
@@ -255,5 +234,5 @@ export function parseNumberedResponse(
 ): string | null {
   const num = parseInt(text.trim(), 10);
   if (isNaN(num) || num < 1 || num > options.length) return null;
-  return options[num - 1].payload;
+  return options[num - 1].payload ?? null;
 }

@@ -6,6 +6,7 @@
 
 import type { Node, Edge } from "@xyflow/react";
 import { evaluateConditions, type ConditionRule } from "./conditions";
+import { isOptionHandle, isPause, optionsOf, pauseMs, questionOf, type MessageBlock } from "./message-block";
 import { toEngineEdges, toEngineNodes } from "./normalize-nodes";
 
 // --- Types ---
@@ -102,6 +103,8 @@ export function simulateFlow(
   const errors: string[] = [];
   const variables: Record<string, string> = {
     message: config.incomingMessage,
+    first_name: "Maria",
+    name: "Maria Silva",
   };
 
   // 1. Find trigger node
@@ -180,12 +183,14 @@ export function simulateFlow(
 
     switch (node.type) {
       case "sendMessage": {
-        const messages = (data.messages as Array<{ type?: string; text?: string; imageUrl?: string }>) || [];
-        const texts = messages
-          .filter((m) => m.text)
-          .map((m) => interpolate(m.text!, variables));
-        const buttons = (data.buttons as Array<{ title: string }>) || [];
-        const quickReplies = (data.quickReplies as Array<{ title: string }>) || [];
+        const block = data as MessageBlock;
+        const texts = (block.messages ?? []).flatMap((m) => {
+          if (isPause(m)) return [`⏱ ${pauseMs(m) / 1000}s`];
+          const parts = [m.text && interpolate(m.text, variables), m.mediaUrl ?? m.imageUrl].filter(Boolean);
+          return parts.length > 0 ? [parts.join("\n")] : [];
+        });
+        const options = optionsOf(block);
+        const leads = edges.filter((e) => e.source === node.id);
         steps.push({
           nodeId: node.id,
           nodeType: "sendMessage",
@@ -193,10 +198,12 @@ export function simulateFlow(
           result: {
             type: "message",
             texts: texts.length > 0 ? texts : ["(empty message)"],
-            buttons: buttons.length > 0 ? buttons : undefined,
-            quickReplies: quickReplies.length > 0 ? quickReplies : undefined,
+            buttons: options.length > 0 ? options.map(({ title }) => ({ title })) : undefined,
           },
         });
+        // Like the engine: a question, or buttons with no next step, wait for the contact.
+        shouldPause =
+          !!questionOf(block) || (leads.length > 0 && leads.every((e) => isOptionHandle(e.sourceHandle)));
         break;
       }
 
@@ -478,7 +485,7 @@ export function simulateFlow(
     }
     if (!nextEdge) {
       // Try any edge from this source (fallback)
-      nextEdge = edges.find((e) => e.source === node.id);
+      nextEdge = edges.find((e) => e.source === node.id && !isOptionHandle(e.sourceHandle));
     }
 
     if (!nextEdge) {

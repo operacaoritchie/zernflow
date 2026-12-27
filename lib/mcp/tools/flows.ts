@@ -4,7 +4,12 @@ import { dbOf, groupCount, isoDate, limitArg, must, offsetArg, page, paging, rea
 /** What the flow editor can build. Kept in sync by hand with lib/flow-engine/types.ts. */
 const NODE_CATALOG = [
   { type: "trigger", what: "Starts the flow", data: "triggerType, keywords[{value, matchType: exact|contains|startsWith}], payload; comment triggers also take replyText, replyVariations[] and excludeKeywords[]" },
-  { type: "sendMessage", what: "Sends text, image, buttons, quick replies or a carousel", data: "messages[{text, imageUrl, quickReplies, buttons, carousel}]" },
+  {
+    type: "sendMessage",
+    what: "Sends one or more contents in order: text, media, a short pause and, last, a question that waits for the answer",
+    data: "messages[]: {text, mediaUrl, mediaType: image|video|audio|file, buttons[{id, title, type: postback|url, url}] or quickReplies[{id, title}], carousel} | {kind: delay, seconds: 1-15} | {kind: question, text, quickReplies, fieldSlug, tagName, retryText, maxRetries, timeout, timeoutUnit: minutes|hours|days}. Texts take {{first_name}} and {{name}}",
+    outputs: "next step (after the answer, when there is a question) / opt-<id> for each button or quick reply / timeout (question not answered)",
+  },
   { type: "condition", what: "Branches on a field or variable", data: "conditions[{field: tag|custom_field|variable|platform|is_subscribed|last_interaction, key (custom field slug or variable name), operator: equals|not_equals|contains|exists|gt|lt|is_phone, value}], logic: and|or. tag: value is the tag name; last_interaction: value is hours since the contact last wrote", outputs: "true / false" },
   { type: "delay", what: "Waits a fixed time", data: "duration, unit: seconds|minutes|hours|days" },
   { type: "smartDelay", what: "Waits for the contact's reply, with a timeout", data: "timeout, timeoutUnit: minutes|hours|days", outputs: "reply / sem resposta (timeout)" },

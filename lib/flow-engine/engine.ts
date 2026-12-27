@@ -26,6 +26,18 @@ import type {
 } from "./types";
 import { executeAiResponse } from "./nodes/ai-response";
 import { adaptMessage } from "./platform-adapter";
+import {
+  DEFAULT_ANSWER_WAIT,
+  DEFAULT_RETRIES,
+  findOption,
+  isOptionHandle,
+  isPause,
+  optionsOf,
+  parseOptionPayload,
+  pauseMs,
+  questionOf,
+  withPayloads,
+} from "./message-block";
 import { createZernioClient } from "@/lib/zernio-client";
 import { requestPublicUrl } from "./request-public-url";
 import { normalizeWhatsAppPhone, sendTemplate } from "@/lib/whatsapp-templates";
@@ -33,10 +45,40 @@ import { dispatchWebhookEvent } from "@/lib/webhook-dispatcher";
 import { queueCrmLead } from "@/lib/crm-lead";
 import { toEngineEdges, toEngineNodes } from "./normalize-nodes";
 
-/** Returns whether the flow ran (false: not published, or nothing to run). */
+const incomingPayload = (message: FlowExecutionContext["incomingMessage"]) =>
+  message.postbackPayload || message.quickReplyPayload || message.callbackData;
+
+/**
+ * Whether a session waiting for the contact takes this message. A block with
+ * buttons and no question only takes one of its buttons, so any other message
+ * is free to start another flow.
+ */
+export async function expectsMessage(
+  supabase: SupabaseClient<Database>,
+  session: { flow_id: string; current_node_id: string | null },
+  message: FlowExecutionContext["incomingMessage"]
+): Promise<boolean> {
+  const { data: flow } = await supabase.from("flows").select("nodes").eq("id", session.flow_id).maybeSingle();
+  const node = toEngineNodes((flow?.nodes ?? []) as unknown as FlowNode[]).find((n) => n.id === session.current_node_id);
+  if (node?.type !== "sendMessage") return true;
+  const block = node.data as SendMessageNodeData;
+  return !!questionOf(block) || !!findOption(block, node.id, { payload: incomingPayload(message), text: message.text });
+}
+
+/** First name for a greeting; empty when the profile only has a user name. */
+function firstName(displayName: string | null | undefined): string {
+  const first = (displayName ?? "").trim().split(/\s+/)[0] ?? "";
+  return /[\d._@]/.test(first) ? "" : first;
+}
+
+/**
+ * Returns whether the flow ran (false: not published, or nothing to run).
+ * With `from`, it starts at what that output of a block leads to: a tapped button.
+ */
 export async function executeFlow(
   supabase: SupabaseClient<Database>,
-  context: FlowExecutionContext
+  context: FlowExecutionContext,
+  from?: { nodeId: string; handle: string }
 ): Promise<boolean> {
   // Ensure variables always exists so nodes (aiResponse, httpRequest) can write
   // outputs even when the trigger passed none (e.g. DM-triggered flows).
@@ -60,7 +102,7 @@ export async function executeFlow(
     .eq("waiting_for_input", true)
     .single();
 
-  if (activeSession) {
+  if (activeSession && !from && (await expectsMessage(supabase, activeSession, context.incomingMessage))) {
     await resumeSession(supabase, activeSession, context);
     return true;
   }
@@ -74,9 +116,48 @@ export async function executeFlow(
     .single();
 
   if (!flow) return false;
+  // The button names the flow, so it must be one of this workspace.
+  if (from && flow.workspace_id !== context.workspaceId) return false;
 
   const nodes = toEngineNodes(flow.nodes as unknown as FlowNode[]);
   const edges = toEngineEdges(nodes, flow.edges as unknown as FlowEdge[]);
+
+  // Get the first connected node: after the trigger, or after the tapped button
+  const entry = from ? nodes.find((n) => n.id === from.nodeId) : nodes.find((n) => n.type === "trigger");
+  const firstEdge = edges.find((e) => e.source === entry?.id && (!from || e.sourceHandle === from.handle));
+  const startNode = firstEdge && nodes.find((n) => n.id === firstEdge.target);
+  if (from && !startNode) return false;
+
+  if (from) {
+    // What the contact had already answered in this flow is still available.
+    const { data: previous } = await supabase
+      .from("flow_sessions")
+      .select("variables")
+      .eq("contact_id", context.contactId)
+      .eq("flow_id", flow.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    context.variables = {
+      ...((previous?.variables ?? {}) as Record<string, string>),
+      ...context.variables,
+    };
+  }
+  if (activeSession) {
+    // The contact went another way: nothing waits for the old step any more.
+    await supabase
+      .from("flow_sessions")
+      .update({ status: "cancelled", waiting_for_input: false })
+      .eq("id", activeSession.id);
+  }
+
+  const { data: contact } = await supabase
+    .from("contacts")
+    .select("display_name")
+    .eq("id", context.contactId)
+    .maybeSingle();
+  context.variables.name ??= contact?.display_name ?? "";
+  context.variables.first_name ??= firstName(contact?.display_name);
 
   // Get channel platform and late_account_id
   const { data: channel } = await supabase
@@ -135,32 +216,25 @@ export async function executeFlow(
 
   if (!session) return false;
 
-  // Track flow_started
-  await supabase.from("analytics_events").insert({
-    workspace_id: context.workspaceId,
-    flow_id: context.flowId,
-    contact_id: context.contactId,
-    event_type: "flow_started",
-    metadata: { triggerId: context.triggerId },
-  });
+  // A tap continues a flow already counted.
+  if (!from) {
+    await supabase.from("analytics_events").insert({
+      workspace_id: context.workspaceId,
+      flow_id: context.flowId,
+      contact_id: context.contactId,
+      event_type: "flow_started",
+      metadata: { triggerId: context.triggerId },
+    });
 
-  // Fire-and-forget: notify outbound webhooks about the flow start
-  dispatchWebhookEvent(context.workspaceId, "flow.started", {
-    flowId: context.flowId,
-    contactId: context.contactId,
-    channelId: context.channelId,
-    triggerId: context.triggerId,
-  }).catch(() => {});
+    // Fire-and-forget: notify outbound webhooks about the flow start
+    dispatchWebhookEvent(context.workspaceId, "flow.started", {
+      flowId: context.flowId,
+      contactId: context.contactId,
+      channelId: context.channelId,
+      triggerId: context.triggerId,
+    }).catch(() => {});
+  }
 
-  // Find the trigger node (entry point)
-  const triggerNode = nodes.find((n) => n.type === "trigger");
-  if (!triggerNode) return false;
-
-  // Get the first connected node
-  const firstEdge = edges.find((e) => e.source === triggerNode.id);
-  if (!firstEdge) return false;
-
-  const startNode = nodes.find((n) => n.id === firstEdge.target);
   if (!startNode) return false;
 
   await traverseNodes(supabase, session.id, startNode, nodes, edges, context, 0);
@@ -179,7 +253,9 @@ const OUTCOME_HANDLES = new Set(["invalid", "timeout"]);
 
 function defaultEdge(edges: FlowEdge[], nodeId: string): FlowEdge | undefined {
   return edges.find(
-    (e) => e.source === nodeId && !(e.sourceHandle && OUTCOME_HANDLES.has(e.sourceHandle))
+    (e) =>
+      e.source === nodeId &&
+      !(e.sourceHandle && (OUTCOME_HANDLES.has(e.sourceHandle) || isOptionHandle(e.sourceHandle)))
   );
 }
 
@@ -244,6 +320,8 @@ export async function resumeSession(
 
   context.variables = (session.variables as Record<string, string>) || {};
   context.flowStack = (session.flow_stack as FlowExecutionContext["flowStack"]) ?? [];
+  // The message may have matched a trigger of another flow; this one resumes.
+  context.flowId = session.flow_id;
 
   // The resume is driven by a fresh reply; make {{message}} reflect it.
   if (context.incomingMessage.text) {
@@ -283,10 +361,17 @@ export async function resumeSession(
     return;
   }
 
+  let handle = opts.handle;
+  if (!handle && currentNode.type === "sendMessage") {
+    const answer = await takeAnswer(supabase, currentNode, edges, context, session.id);
+    if (answer === "asked-again") return;
+    handle = answer;
+  }
+
   // Get next node after the current one. A timed-out wait follows its
-  // "timeout" output instead of the normal one.
-  const nextEdge = opts.handle
-    ? edges.find((e) => e.source === currentNode.id && e.sourceHandle === opts.handle)
+  // "timeout" output, and a chosen button its own, instead of the normal one.
+  const nextEdge = handle
+    ? edges.find((e) => e.source === currentNode.id && e.sourceHandle === handle)
     : defaultEdge(edges, currentNode.id);
   if (!nextEdge) {
     await completeSession(supabase, session.id, context);
@@ -353,7 +438,7 @@ async function traverseNodes(
   });
 
   // Execute the node
-  const result = await executeNode(supabase, node, context, sessionId);
+  const result = await executeNode(supabase, node, edges, context, sessionId);
   const effectiveType = resolveNodeType(node);
 
   // Persist variables written by output-producing nodes so they survive
@@ -361,6 +446,8 @@ async function traverseNodes(
   if (
     effectiveType === "aiResponse" ||
     effectiveType === "httpRequest" ||
+    effectiveType === "setCustomField" ||
+    effectiveType === "sendMessage" ||
     effectiveType === "sendWhatsAppTemplate"
   ) {
     await supabase
@@ -416,13 +503,14 @@ function resolveNodeType(node: FlowNode): string {
 async function executeNode(
   supabase: SupabaseClient<Database>,
   node: FlowNode,
+  edges: FlowEdge[],
   context: FlowExecutionContext,
   sessionId: string
 ): Promise<string | void> {
   const type = resolveNodeType(node);
   switch (type) {
     case "sendMessage":
-      return executeSendMessage(supabase, node.data as SendMessageNodeData, context);
+      return executeMessageBlock(supabase, node, edges, context, sessionId);
     case "condition":
       return executeCondition(supabase, node.data as ConditionNodeData, context);
     case "delay":
@@ -469,28 +557,123 @@ async function executeNode(
   }
 }
 
-async function sendFirstMessageAsPrivateReply(
+/** Sends the block, then waits when it asks something or only goes on through its buttons. */
+async function executeMessageBlock(
+  supabase: SupabaseClient<Database>,
+  node: FlowNode,
+  edges: FlowEdge[],
+  context: FlowExecutionContext,
+  sessionId: string
+): Promise<string | void> {
+  const connected = new Set(edges.filter((e) => e.source === node.id).map((e) => e.sourceHandle));
+  const block = withPayloads(node.data as SendMessageNodeData, context.flowId, node.id, (handle) => connected.has(handle));
+  await executeSendMessage(supabase, block, context);
+
+  const question = questionOf(block);
+  if (question) {
+    const wait = question.timeout
+      ? { timeout: question.timeout, timeoutUnit: question.timeoutUnit ?? DEFAULT_ANSWER_WAIT.timeoutUnit }
+      : DEFAULT_ANSWER_WAIT;
+    return executeSmartDelay(supabase, wait, sessionId, node.id, context);
+  }
+  if (optionsOf(block).some((o) => connected.has(o.handle)) && !defaultEdge(edges, node.id)) {
+    return executeSmartDelay(supabase, { timeout: 0, timeoutUnit: "hours" }, sessionId, node.id, context);
+  }
+}
+
+/**
+ * Handles the contact's message to a block that was waiting for it: saves the
+ * answer and tags the contact, and returns the output to follow (undefined: the
+ * next step). An answer the field does not accept is asked for again.
+ */
+async function takeAnswer(
+  supabase: SupabaseClient<Database>,
+  node: FlowNode,
+  edges: FlowEdge[],
+  context: FlowExecutionContext,
+  sessionId: string
+): Promise<string | undefined> {
+  const block = node.data as SendMessageNodeData;
+  const variables = (context.variables ??= {});
+  const option = findOption(block, node.id, {
+    payload: incomingPayload(context.incomingMessage),
+    text: context.incomingMessage.text,
+  });
+  // A number typed for a listed option means that option.
+  variables.message = option?.title ?? context.incomingMessage.text ?? "";
+  const { _retries, ...kept } = variables;
+  context.variables = kept;
+
+  const question = questionOf(block);
+  if (question?.fieldSlug) {
+    const saved = await executeSetField(supabase, { fieldSlug: question.fieldSlug, value: "{{message}}" }, context);
+    if (saved === "handle:invalid") {
+      const retries = Number(_retries ?? 0) + 1;
+      if (retries > (question.maxRetries ?? DEFAULT_RETRIES)) return "timeout";
+      await executeSendMessage(supabase, { messages: [{ text: question.retryText || question.text }] }, context);
+      await supabase
+        .from("flow_sessions")
+        .update({ waiting_for_input: true, variables: { ...context.variables, _retries: String(retries) } as Json })
+        .eq("id", sessionId);
+      return "asked-again";
+    }
+  }
+  if (question?.tagName) {
+    await executeTag(supabase, { action: "add", tagName: question.tagName }, context);
+  }
+  await supabase
+    .from("flow_sessions")
+    .update({ variables: (context.variables ?? {}) as Json })
+    .eq("id", sessionId);
+
+  return option && edges.some((e) => e.source === node.id && e.sourceHandle === option.handle) ? option.handle : undefined;
+}
+
+/** Longest private reply Meta takes: less when it has buttons. */
+const PRIVATE_REPLY_MAX = 1000;
+const PRIVATE_REPLY_WITH_BUTTONS_MAX = 640;
+
+/**
+ * Instagram allows one private reply per comment, with text and buttons, so the
+ * texts of the block go together in it. Returns false when it was already used.
+ */
+async function sendAsPrivateReply(
   supabase: SupabaseClient<Database>,
   zernio: ReturnType<typeof createZernioClient>,
   data: SendMessageNodeData,
   context: FlowExecutionContext,
   lateAccountId: string
-) {
-  const first = data.messages[0];
-  if (!first) return;
+): Promise<boolean> {
+  const variables = (context.variables ??= {});
+  if (variables._private_reply === variables.comment_id) return false;
 
-  const text = interpolateVariables(
-    adaptMessage(first, context.platform ?? "instagram").text,
-    context.variables || {}
-  );
+  const items = data.messages ?? [];
+  const parts = items.flatMap((item) => (item.text?.trim() ? [interpolateVariables(item.text, variables)] : []));
+  if (parts.length === 0) return false;
 
+  const buttons = items.findLast((item) => item.buttons?.length)?.buttons;
+  const quickReplies = buttons ? undefined : items.findLast((item) => item.quickReplies?.length)?.quickReplies;
+  const max = buttons ? PRIVATE_REPLY_WITH_BUTTONS_MAX : PRIVATE_REPLY_MAX;
+  // Too long to go whole: the opening and the last text (the one that asks) stay.
+  while (parts.length > 1 && parts.join("\n\n").length > max) parts.splice(parts.length > 2 ? parts.length - 2 : 0, 1);
+  const text = parts.join("\n\n");
+
+  variables._private_reply = variables.comment_id;
   try {
     await zernio.comments.sendPrivateReplyToComment({
-      path: {
-        postId: String(context.variables!.post_id),
-        commentId: String(context.variables!.comment_id),
+      path: { postId: String(variables.post_id), commentId: String(variables.comment_id) },
+      body: {
+        accountId: lateAccountId,
+        message: text,
+        ...(buttons && {
+          buttons: buttons.map((b) =>
+            b.type === "url"
+              ? { type: "url" as const, title: b.title, url: b.url ?? "" }
+              : { type: "postback" as const, title: b.title, payload: b.payload ?? "" }
+          ),
+        }),
+        ...(quickReplies && { quickReplies: quickReplies.map((q) => ({ title: q.title, payload: q.payload ?? "" })) }),
       },
-      body: { accountId: lateAccountId, message: text },
     });
 
     await supabase.from("messages").insert({
@@ -516,14 +699,15 @@ async function sendFirstMessageAsPrivateReply(
       sent_by_flow_id: context.flowId,
       status: "failed",
     });
-    return;
+    await supabase.from("analytics_events").insert({
+      workspace_id: context.workspaceId,
+      flow_id: context.flowId,
+      contact_id: context.contactId,
+      event_type: "message_failed",
+      metadata: { error: error instanceof Error ? error.message : "Unknown error", privateReply: true },
+    });
   }
-
-  if (data.messages.length > 1) {
-    console.warn(
-      "Comment flow Send Message node had multiple messages; only the first was sent (one private reply per comment)."
-    );
-  }
+  return true;
 }
 
 async function executeSendMessage(
@@ -573,7 +757,7 @@ async function executeSendMessage(
       // the private-reply endpoint instead of silently dropping the whole node
       // (users build comment flows with plain Send Message nodes, not Private Reply).
       if (context.variables?.comment_id && context.variables?.post_id && lateAccountId) {
-        await sendFirstMessageAsPrivateReply(supabase, zernio, data, context, lateAccountId);
+        await sendAsPrivateReply(supabase, zernio, data, context, lateAccountId);
         return;
       }
       console.error("No late_conversation_id found for conversation:", context.conversationId);
@@ -590,6 +774,15 @@ async function executeSendMessage(
     .eq("id", context.conversationId)
     .maybeSingle();
   if (!insideMessagingWindow(context.platform || windowRow?.platform, windowRow?.last_inbound_at)) {
+    // Someone who talked to us days ago and comments now can still get the
+    // comment's private reply, which does not depend on the window.
+    if (
+      context.variables?.comment_id &&
+      context.variables?.post_id &&
+      (await sendAsPrivateReply(supabase, zernio, data, context, lateAccountId))
+    ) {
+      return;
+    }
     console.warn(
       `Skipped Send Message for conversation ${context.conversationId}: outside the 24-hour messaging window`
     );
@@ -603,16 +796,31 @@ async function executeSendMessage(
     return;
   }
 
-  for (const msg of data.messages) {
+  const items = data.messages ?? [];
+  for (const [index, msg] of items.entries()) {
+    if (isPause(msg)) {
+      // Best effort: some platforms have no typing indicator.
+      await zernio.messages
+        .sendTypingIndicator({ path: { conversationId: lateConversationId }, body: { accountId: lateAccountId } })
+        ?.catch?.(() => {});
+      await new Promise((resolve) => setTimeout(resolve, pauseMs(msg)));
+      continue;
+    }
+    if (!msg.text?.trim() && !msg.mediaUrl && !msg.imageUrl && !msg.carousel?.elements?.length) continue;
+
     const adapted = adaptMessage(msg, context.platform!);
-    const text = interpolateVariables(adapted.text, context.variables || {});
+    let text = interpolateVariables(adapted.text, context.variables || {});
 
     try {
       // Media (image/video/audio) is platform-agnostic, so read it from the raw
       // message. `mediaUrl` + `mediaType` supersede the legacy image-only `imageUrl`.
-      const rawMsg = msg as { mediaUrl?: string; mediaType?: string; imageUrl?: string };
-      const mediaUrl = rawMsg.mediaUrl || rawMsg.imageUrl;
-      const mediaType = rawMsg.mediaType || (rawMsg.imageUrl ? "image" : undefined);
+      const mediaType = msg.mediaType || (msg.imageUrl ? "image" : undefined);
+      let mediaUrl = msg.mediaUrl || msg.imageUrl;
+      if (mediaUrl && mediaType === "file" && context.platform === "instagram") {
+        // Instagram takes images, video and audio, but not files: send the link.
+        text = [text, mediaUrl].filter(Boolean).join("\n");
+        mediaUrl = undefined;
+      }
 
       const attachments = mediaUrl
         ? [{ type: mediaType || "image", url: mediaUrl }]
@@ -694,8 +902,9 @@ async function executeSendMessage(
       });
     }
 
-    // Small delay between messages
-    if (data.messages.length > 1) {
+    // Small delay between messages, unless the block sets its own
+    const next = items[index + 1];
+    if (next && !isPause(next)) {
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }

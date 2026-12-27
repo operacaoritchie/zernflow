@@ -11,6 +11,8 @@
  * so both sides accept either shape.
  */
 
+import { withOptionIds } from "./message-block";
+
 export const ACTION_NODE_TYPES = [
   "addTag",
   "removeTag",
@@ -63,6 +65,8 @@ export function toEngineNode<T extends NodeLike>(node: T): T {
 
 /** Engine shape → builder shape, so the config panel opens. */
 export function toEditorNode<T extends NodeLike>(node: T): T {
+  // Buttons get the id that names their output, so reordering keeps connections.
+  if (node.type === "sendMessage") return { ...node, data: withOptionIds(dataOf(node)) } as T;
   if (!isActionNodeType(node.type)) return node;
 
   const data = dataOf(node);

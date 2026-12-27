@@ -9,6 +9,7 @@ import {
   useNodesState,
   useEdgesState,
   type Connection,
+  type OnConnectEnd,
   type Node,
   type Edge,
   type NodeTypes,
@@ -19,7 +20,7 @@ import "@xyflow/react/dist/style.css";
 
 import { useCallback, useRef, useState, type DragEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Save, Rocket, Loader2, History, Play, Download, Trash2, BarChart3, Plus, PauseCircle } from "lucide-react";
+import { ArrowLeft, Save, Rocket, Loader2, History, Play, Download, Trash2, BarChart3, Plus, PauseCircle, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { createClient } from "@/lib/supabase/client";
@@ -38,6 +39,11 @@ import { TestPanel } from "./panels/TestPanel";
 import { useT, useFormatter } from "@/lib/i18n/provider";
 import { FlowAnalyticsProvider, useFlowAnalytics } from "./analytics-context";
 import { toEditorEdges, toEditorNodes } from "@/lib/flow-engine/normalize-nodes";
+import { arrangeLeftToRight, isTopDown } from "@/lib/flow-layout";
+import { FlowEdge } from "./flow-edge";
+import { NextBlockMenu } from "./next-block-menu";
+import { HEADER_HANDLE } from "./nodes/handle-style";
+import { optionsOf, questionOf, type MessageBlock } from "@/lib/flow-engine/message-block";
 
 type Flow = Database["public"]["Tables"]["flows"]["Row"];
 
@@ -49,6 +55,14 @@ const nodeTypes: NodeTypes = {
   action: ActionNode,
   aiResponse: AiResponseNode,
 };
+
+interface PendingConnection {
+  source: string;
+  sourceHandle: string | null;
+  /** Where the pointer let go, in the window. */
+  x: number;
+  y: number;
+}
 
 interface FlowCanvasProps {
   flow: Flow;
@@ -64,7 +78,7 @@ function getDefaultData(type: string, actionType?: string): Record<string, unkno
     case "trigger":
       return { triggerType: "keyword", keywords: [] };
     case "sendMessage":
-      return { messages: [] };
+      return { messages: [{ text: "" }] };
     case "condition":
       return { conditions: [], logic: "and" };
     case "delay":
@@ -128,21 +142,28 @@ function AnalyticsSummaryBar() {
   );
 }
 
+const edgeTypes = { default: FlowEdge };
+
+/** A horizontal flow is wide: allow zooming out far enough to see all of it. */
+const MIN_ZOOM = 0.15;
+const FIT_VIEW = { padding: 0.1, maxZoom: 1 };
+
 function FlowCanvasInner({ flow }: FlowCanvasProps) {
   const router = useRouter();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, fitView } = useReactFlow();
   const supabase = createClient();
 
-  const initialNodes: Node[] = Array.isArray(flow.nodes)
-    ? toEditorNodes(flow.nodes as unknown as Node[])
-    : [];
-  const initialEdges: Edge[] = Array.isArray(flow.edges)
-    ? toEditorEdges(initialNodes, flow.edges as unknown as Edge[])
-    : [];
+  const [initial] = useState(() => {
+    const nodes = Array.isArray(flow.nodes) ? toEditorNodes(flow.nodes as unknown as Node[]) : [];
+    const edges = Array.isArray(flow.edges) ? toEditorEdges(nodes, flow.edges as unknown as Edge[]) : [];
+    // Flows drawn before the editor was horizontal open already arranged. Only
+    // the screen changes: positions are stored when the person saves.
+    return { nodes: isTopDown(nodes, edges) ? arrangeLeftToRight(nodes, edges) : nodes, edges };
+  });
 
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+  const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [flowName, setFlowName] = useState(flow.name);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -186,11 +207,39 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
             animated: true,
             style: { stroke: "var(--border)", strokeWidth: 2 },
           },
-          eds
+          // An output leads to one place: the engine follows a single connection.
+          eds.filter((e) => e.source !== connection.source || (e.sourceHandle ?? null) !== (connection.sourceHandle ?? null))
         )
       );
     },
     [setEdges]
+  );
+
+  // Letting go of a connection on empty canvas offers the block that comes next.
+  const [pending, setPending] = useState<PendingConnection | null>(null);
+  const onConnectEnd = useCallback<OnConnectEnd>((event, connection) => {
+    if (connection.isValid || connection.toNode || connection.fromHandle?.type !== "source" || !connection.fromNode) return;
+    const { clientX, clientY } = "changedTouches" in event ? event.changedTouches[0] : event;
+    setPending({ source: connection.fromNode.id, sourceHandle: connection.fromHandle.id ?? null, x: clientX, y: clientY });
+  }, []);
+
+  const addConnected = useCallback(
+    (item: PaletteItem) => {
+      if (!pending) return;
+      const id = getNodeId();
+      const at = screenToFlowPosition({ x: pending.x, y: pending.y });
+      setNodes((nds) => [
+        ...nds,
+        // The entry sits at the header, so the block opens level with the pointer.
+        { id, type: item.type, position: { x: at.x, y: at.y - HEADER_HANDLE.top }, data: getDefaultData(item.type, item.actionType || item.nodeType) },
+      ]);
+      onConnect({ source: pending.source, sourceHandle: pending.sourceHandle, target: id, targetHandle: null });
+      setPending(null);
+      setVersionPanelOpen(false);
+      setTestPanelOpen(false);
+      setSelectedNodeId(id);
+    },
+    [pending, screenToFlowPosition, setNodes, onConnect]
   );
 
   const onDragOver = useCallback((event: DragEvent) => {
@@ -265,6 +314,11 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
     setSelectedNodeId(null);
   }, []);
 
+  const arrange = useCallback(() => {
+    setNodes((nds) => arrangeLeftToRight(nds, edges));
+    requestAnimationFrame(() => fitView({ ...FIT_VIEW, duration: 300 }));
+  }, [setNodes, edges, fitView]);
+
   const onNodeDataChange = useCallback(
     (nodeId: string, newData: Record<string, unknown>) => {
       setNodes((nds) =>
@@ -272,8 +326,16 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
           n.id === nodeId ? { ...n, data: newData } : n
         )
       );
+      // A removed button or question takes its connection along.
+      const node = nodes.find((n) => n.id === nodeId);
+      if (node?.type === "sendMessage") {
+        const block = newData as MessageBlock;
+        const outputs = new Set(optionsOf(block).map((o) => o.handle));
+        if (questionOf(block)) outputs.add("timeout");
+        setEdges((eds) => eds.filter((e) => e.source !== nodeId || !e.sourceHandle || outputs.has(e.sourceHandle)));
+      }
     },
-    [setNodes]
+    [nodes, setNodes, setEdges]
   );
 
   const closeSidebar = useCallback(() => {
@@ -463,6 +525,15 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
             <span className="hidden md:inline">{t("analytics.toggle")}</span>
           </button>
           <button
+            onClick={arrange}
+            disabled={nodes.length === 0}
+            title={t("arrangeHint")}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background h-9 px-2.5 py-1.5 text-sm font-medium md:h-auto md:px-3 hover:bg-accent transition-colors disabled:opacity-50"
+          >
+            <Workflow className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">{t("arrange")}</span>
+          </button>
+          <button
             onClick={() => {
               setTestPanelOpen(!testPanelOpen);
               if (!testPanelOpen) {
@@ -615,13 +686,16 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
+            onConnectEnd={onConnectEnd}
             onDrop={onDrop}
             onDragOver={onDragOver}
             onNodeClick={onNodeClick}
             onPaneClick={onPaneClick}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             fitView
-            fitViewOptions={{ padding: 0.2 }}
+            fitViewOptions={FIT_VIEW}
+            minZoom={MIN_ZOOM}
             deleteKeyCode={["Backspace", "Delete"]}
             proOptions={{ hideAttribution: true }}
             className="bg-background"
@@ -637,6 +711,7 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
             />
           </ReactFlow>
         </div>
+        {pending && <NextBlockMenu at={pending} onPick={addConnected} onClose={() => setPending(null)} />}
         {/* Mobile: add-node button + bottom sheet */}
         <button
           onClick={() => setPaletteOpen(true)}

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
-import { executeFlow } from "@/lib/flow-engine/engine";
+import { executeFlow, expectsMessage } from "@/lib/flow-engine/engine";
+import { parseOptionPayload } from "@/lib/flow-engine/message-block";
 import { matchTrigger } from "@/lib/flow-engine/trigger-matcher";
 import { resolveWebhookSecret, verifyWebhookSignature } from "@/lib/zernio-webhook";
 import { upsertContactForSender } from "@/lib/inbox-sync";
@@ -350,7 +351,7 @@ async function processMessageEvent(
 
   if (!conversation.is_automation_paused && !handled) {
     const incomingMessage = {
-      text: msg.text || undefined,
+      text: msg.text || metadata?.postbackTitle || undefined,
       postbackPayload: metadata?.postbackPayload || undefined,
       quickReplyPayload: metadata?.quickReplyPayload || undefined,
       callbackData: metadata?.callbackData || undefined,
@@ -366,9 +367,9 @@ async function processMessageEvent(
       // only on one that also matches a trigger. Without this, a plain "oi"
       // matched nothing, executeFlow never ran, and the session stayed stuck.
       // executeFlow resumes the waiting session itself when one exists.
-      const { data: waitingSession } = await supabase
+      const { data: openSession } = await supabase
         .from("flow_sessions")
-        .select("id, flow_id")
+        .select("id, flow_id, current_node_id")
         .eq("contact_id", contactId)
         .eq("channel_id", channel.id)
         .eq("status", "active")
@@ -376,6 +377,33 @@ async function processMessageEvent(
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
+
+      const run = {
+        channelId: channel.id,
+        contactId,
+        conversationId: conversation.id,
+        workspaceId: channel.workspace_id,
+        incomingMessage,
+        lateConversationId: conv.id,
+        lateAccountId: account.id,
+      };
+
+      // A tapped button leads to its own output, whichever step the contact is
+      // on now. When it is the waiting step's own button, that step takes it.
+      const tap = parseOptionPayload(
+        incomingMessage.postbackPayload || incomingMessage.quickReplyPayload || incomingMessage.callbackData
+      );
+      if (tap && !(openSession?.flow_id === tap.flowId && openSession.current_node_id === tap.nodeId)) {
+        try {
+          if (await executeFlow(supabase, { ...run, triggerId: "", flowId: tap.flowId }, tap)) return;
+        } catch (err) {
+          console.error("Flow execution error (button):", err);
+          return;
+        }
+      }
+
+      const waitingSession =
+        openSession && (await expectsMessage(supabase, openSession, incomingMessage)) ? openSession : null;
 
       const trigger = waitingSession
         ? null
@@ -392,17 +420,7 @@ async function processMessageEvent(
         : trigger;
       if (target) {
         try {
-          await executeFlow(supabase, {
-            triggerId: target.id,
-            flowId: target.flow_id,
-            channelId: channel.id,
-            contactId,
-            conversationId: conversation.id,
-            workspaceId: channel.workspace_id,
-            incomingMessage,
-            lateConversationId: conv.id,
-            lateAccountId: account.id,
-          });
+          await executeFlow(supabase, { ...run, triggerId: target.id, flowId: target.flow_id });
         } catch (err) {
           console.error("Flow execution error:", err);
         }

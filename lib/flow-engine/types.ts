@@ -1,5 +1,6 @@
 import type { NodeType, Platform } from "@/lib/types/database";
 import type { ConditionRule } from "./conditions";
+import type { MessageBlock } from "./message-block";
 
 export interface FlowNode {
   id: string;
@@ -45,32 +46,7 @@ export interface TriggerNodeData {
   payload?: string;
 }
 
-export interface SendMessageNodeData {
-  messages: Array<{
-    text?: string;
-    imageUrl?: string;
-    quickReplies?: Array<{ title: string; payload: string }>;
-    buttons?: Array<{
-      title: string;
-      type: "postback" | "url";
-      payload?: string;
-      url?: string;
-    }>;
-    carousel?: {
-      elements: Array<{
-        imageUrl?: string;
-        title: string;
-        subtitle?: string;
-        buttons?: Array<{
-          type: "postback" | "url";
-          title: string;
-          payload?: string;
-          url?: string;
-        }>;
-      }>;
-    };
-  }>;
-}
+export type SendMessageNodeData = MessageBlock;
 
 export interface ConditionNodeData {
   conditions: ConditionRule[];

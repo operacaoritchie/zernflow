@@ -10,13 +10,15 @@ export function fakeDb(tables: Record<string, Row[]>, failOn: string[] = []) {
       if (patch && !error) rows.forEach((r) => Object.assign(r, patch));
       return { data: error ? null : rows, error };
     };
-    const api = {
+    const api: Record<string, any> = {
       select: () => api,
       insert: (row: Row) => {
         if (!error) (tables[table] ??= []).push({ id: `new-${(tables[table] ?? []).length}`, ...row });
         rows = error ? [] : [tables[table][tables[table].length - 1]];
         return api;
       },
+      // No conflict handling: enough for tests that write each row once.
+      upsert: (row: Row) => api.insert(row),
       update: (row: Row) => ((patch = row), api),
       eq: (k: string, v: unknown) => ((rows = rows.filter((r) => r[k] === v)), api),
       neq: (k: string, v: unknown) => ((rows = rows.filter((r) => r[k] !== v)), api),
