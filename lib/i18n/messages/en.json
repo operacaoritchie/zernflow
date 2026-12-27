@@ -142,7 +142,9 @@
       "bulk_disabled": "Mass sending switched off",
       "cancelled": "Broadcast cancelled",
       "no_api_key": "Zernio key missing",
-      "contact_deleted": "Contact deleted"
+      "contact_deleted": "Contact deleted",
+      "duplicate_phone": "Another contact has the same number",
+      "empty_variable": "Missing data for a template variable"
     },
     "errors": {
       "no_channel": "Choose the channel to send from.",
@@ -208,7 +210,87 @@
       "skipped": "Skipped"
     },
     "deleteTitle": "Delete broadcast",
-    "deleteMessage": "\"{name}\" and its recipient history will be permanently deleted. This cannot be undone."
+    "deleteMessage": "\"{name}\" and its recipient history will be permanently deleted. This cannot be undone.",
+    "wizard": {
+      "steps": "Broadcast steps",
+      "step": {
+        "audience": "Audience",
+        "message": "Message",
+        "check": "Check",
+        "send": "Send"
+      },
+      "goChannels": "Go to Channels",
+      "who": "Who receives it",
+      "mode": {
+        "tags": "By tag",
+        "all": "All contacts",
+        "advanced": "Advanced filter"
+      },
+      "noTags": "You have no tags yet. Upload a list in Contacts or use tags in your flows.",
+      "include": "Anyone with one of these tags",
+      "includeHint": "These are the same tags used by flows and lists. Someone with two of them receives it once.",
+      "exclude": "Except who has",
+      "pickAudience": "Choose who will receive it.",
+      "counting": "Counting...",
+      "countFailed": "Could not count right now. You will see the total in the Check step.",
+      "inAudience": {
+        "one": "contact in this audience",
+        "other": "contacts in this audience"
+      },
+      "template": "Approved template",
+      "reload": "Refresh the template list",
+      "loadingTemplates": "Loading templates...",
+      "pickTemplate": "Choose a template...",
+      "templatesFailed": "Could not load the templates. Try refreshing the list.",
+      "noTemplates": "No approved template on this number.",
+      "templateHint": "Only templates Meta has approved are listed.",
+      "manageTemplates": "See templates",
+      "variables": "What goes in each variable",
+      "variableSource": "Field of variable {n}",
+      "fixedText": "Fixed text",
+      "fallbackLabel": "Text when variable {n} is empty",
+      "fixedLabel": "Text of variable {n}",
+      "fallback": "If empty, use...",
+      "fixedPlaceholder": "Same text for everyone",
+      "fallbackDefault": "there",
+      "variablesHint": "Anyone left with an empty variable does not receive it: WhatsApp refuses the message.",
+      "firstName": "First name",
+      "fullName": "Full name",
+      "checking": "Checking the audience...",
+      "canReceive": "of {total} can receive it",
+      "checkHint": "Checked against every rule. Nothing was sent.",
+      "leftOut": "Who is left out",
+      "when": "When to send",
+      "now": "Now",
+      "schedule": "Schedule",
+      "whenLabel": "Date and time to send",
+      "pace": "At {rate} sends per minute, it takes about {duration}.",
+      "hours": "{hours}h {minutes}min",
+      "minutes": "{minutes} min",
+      "tagSent": "Tag who receives it",
+      "tagSentName": "Name of the tag for who receives it",
+      "tagDefault": "{name} · received",
+      "scheduleTo": {
+        "one": "Schedule for {count} contact",
+        "other": "Schedule for {count} contacts"
+      },
+      "back": "Back",
+      "next": "Continue",
+      "preview": "How the person sees it",
+      "previewEmpty": "The message shows up here.",
+      "receive": "Can receive it",
+      "noConsent": {
+        "one": "{count} person with no permission on record.",
+        "other": "{count} people with no permission on record."
+      },
+      "noConsentHint": "Meta requires each person to have agreed to get your messages on WhatsApp. Without it, reports and blocks can limit or take down your number.",
+      "noConsentAction": "Send only to who gave permission",
+      "unscheduled": "You changed the broadcast, so its schedule was suspended. Schedule it again in the Send step.",
+      "audienceChanged": {
+        "one": "The audience changed: now {count} person can receive it. Check again.",
+        "other": "The audience changed: now {count} people can receive it. Check again."
+      }
+    }
   },
   "builder": {
     "nodes": "Nodes",
@@ -883,6 +965,13 @@
         "forbidden": "Only the owner or an admin can import contacts.",
         "failed": "The import stopped at {done} of {total}. You can import the same list again: nobody is duplicated."
       }
+    },
+    "tagEditor": {
+      "add": "Tag",
+      "name": "Tag name",
+      "save": "Add",
+      "remove": "Remove the tag {name}",
+      "failed": "Could not save. Try again."
     }
   },
   "errors": {
@@ -1132,7 +1221,9 @@
       "template_not_set": "template not set",
       "channel_inactive": "channel inactive",
       "human_takeover": "human takeover",
-      "bulk_disabled": "bulk sending off"
+      "bulk_disabled": "bulk sending off",
+      "duplicate_phone": "repeated number",
+      "empty_variable": "empty variable"
     },
     "trend": {
       "hint": "Leads and new people per day",

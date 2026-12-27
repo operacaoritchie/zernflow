@@ -142,7 +142,9 @@
       "bulk_disabled": "Envio em massa desligado",
       "cancelled": "Transmissão cancelada",
       "no_api_key": "Chave da Zernio ausente",
-      "contact_deleted": "Contato apagado"
+      "contact_deleted": "Contato apagado",
+      "duplicate_phone": "Outro contato tem o mesmo número",
+      "empty_variable": "Faltou dado para uma variável do template"
     },
     "errors": {
       "no_channel": "Escolha o canal de envio.",
@@ -208,7 +210,87 @@
       "skipped": "Pulada"
     },
     "deleteTitle": "Excluir transmissão",
-    "deleteMessage": "\"{name}\" e o histórico de destinatários serão excluídos permanentemente. Isso não pode ser desfeito."
+    "deleteMessage": "\"{name}\" e o histórico de destinatários serão excluídos permanentemente. Isso não pode ser desfeito.",
+    "wizard": {
+      "steps": "Passos da transmissão",
+      "step": {
+        "audience": "Público",
+        "message": "Mensagem",
+        "check": "Conferir",
+        "send": "Enviar"
+      },
+      "goChannels": "Ir para Canais",
+      "who": "Quem recebe",
+      "mode": {
+        "tags": "Por etiqueta",
+        "all": "Todos os contatos",
+        "advanced": "Filtro avançado"
+      },
+      "noTags": "Você ainda não tem etiquetas. Suba uma lista em Contatos ou use etiquetas nos fluxos.",
+      "include": "Quem tem alguma destas etiquetas",
+      "includeHint": "São as mesmas etiquetas dos fluxos e das listas. Quem tem duas recebe uma vez só.",
+      "exclude": "Menos quem tem",
+      "pickAudience": "Escolha quem vai receber.",
+      "counting": "Contando...",
+      "countFailed": "Não consegui contar agora. Você verá o total no passo Conferir.",
+      "inAudience": {
+        "one": "contato neste público",
+        "other": "contatos neste público"
+      },
+      "template": "Template aprovado",
+      "reload": "Atualizar lista de templates",
+      "loadingTemplates": "Carregando templates...",
+      "pickTemplate": "Escolha um template...",
+      "templatesFailed": "Não consegui carregar os templates. Tente atualizar a lista.",
+      "noTemplates": "Nenhum template aprovado neste número.",
+      "templateHint": "Só aparecem os que a Meta já aprovou.",
+      "manageTemplates": "Ver templates",
+      "variables": "O que entra em cada variável",
+      "variableSource": "Campo da variável {n}",
+      "fixedText": "Texto fixo",
+      "fallbackLabel": "Texto se a variável {n} estiver vazia",
+      "fixedLabel": "Texto da variável {n}",
+      "fallback": "Se estiver vazio, usar...",
+      "fixedPlaceholder": "Texto igual para todos",
+      "fallbackDefault": "tudo bem",
+      "variablesHint": "Quem ficar com uma variável vazia não recebe: o WhatsApp recusa a mensagem.",
+      "firstName": "Primeiro nome",
+      "fullName": "Nome completo",
+      "checking": "Conferindo o público...",
+      "canReceive": "de {total} podem receber",
+      "checkHint": "Conferência com todas as regras. Nada foi enviado.",
+      "leftOut": "Quem fica de fora",
+      "when": "Quando enviar",
+      "now": "Agora",
+      "schedule": "Agendar",
+      "whenLabel": "Data e hora do envio",
+      "pace": "São {rate} envios por minuto: leva cerca de {duration}.",
+      "hours": "{hours}h {minutes}min",
+      "minutes": "{minutes} min",
+      "tagSent": "Etiquetar quem receber",
+      "tagSentName": "Nome da etiqueta de quem receber",
+      "tagDefault": "{name} · recebeu",
+      "scheduleTo": {
+        "one": "Agendar para {count} contato",
+        "other": "Agendar para {count} contatos"
+      },
+      "back": "Voltar",
+      "next": "Continuar",
+      "preview": "Como a pessoa vê",
+      "previewEmpty": "A mensagem aparece aqui.",
+      "receive": "Podem receber",
+      "noConsent": {
+        "one": "{count} pessoa sem autorização registrada.",
+        "other": "{count} pessoas sem autorização registrada."
+      },
+      "noConsentHint": "A Meta exige que cada pessoa tenha aceitado receber mensagens suas no WhatsApp. Sem isso, denúncias e bloqueios podem limitar ou derrubar seu número.",
+      "noConsentAction": "Enviar só para quem autorizou",
+      "unscheduled": "Você mudou a transmissão, então o agendamento foi suspenso. Agende de novo no passo Enviar.",
+      "audienceChanged": {
+        "one": "O público mudou: agora {count} pessoa pode receber. Confira de novo.",
+        "other": "O público mudou: agora {count} pessoas podem receber. Confira de novo."
+      }
+    }
   },
   "builder": {
     "nodes": "Nós",
@@ -883,6 +965,13 @@
         "forbidden": "Só o dono ou um admin pode importar contatos.",
         "failed": "A importação parou em {done} de {total}. Pode importar a mesma lista de novo: ninguém fica duplicado."
       }
+    },
+    "tagEditor": {
+      "add": "Etiqueta",
+      "name": "Nome da etiqueta",
+      "save": "Adicionar",
+      "remove": "Tirar a etiqueta {name}",
+      "failed": "Não consegui salvar. Tente de novo."
     }
   },
   "errors": {
@@ -1132,7 +1221,9 @@
       "template_not_set": "template não definido",
       "channel_inactive": "canal inativo",
       "human_takeover": "atendimento humano",
-      "bulk_disabled": "envio em massa desligado"
+      "bulk_disabled": "envio em massa desligado",
+      "duplicate_phone": "número repetido",
+      "empty_variable": "variável vazia"
     },
     "trend": {
       "hint": "Leads e pessoas novas por dia",

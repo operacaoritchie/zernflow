@@ -26,6 +26,9 @@ import { resolveSegmentContacts } from "@/lib/broadcast-segment";
 import { idempotencyKeyFor, sendFreeform, sendTemplateMessage, ZernioSendError } from "@/lib/zernio-send";
 import { JobRequeueError } from "@/lib/job-errors";
 import type { SendingSettings } from "@/lib/workspace-settings";
+import { phoneKey } from "@/lib/contact-import";
+import { sentTagOf } from "@/lib/broadcast-draft";
+import { setContactTag } from "@/lib/contact-tags";
 
 type SB = SupabaseClient<Database>;
 type BroadcastRow = Database["public"]["Tables"]["broadcasts"]["Row"];
@@ -61,6 +64,12 @@ export function broadcastKind(channel: ChannelFacts, template: BroadcastTemplate
   return channel.platform === "whatsapp" && template ? "template" : "freeform";
 }
 
+/** The template's variables for one contact; null when one would go out empty. */
+export function templateParamsFor(template: BroadcastTemplate, variables: Record<string, string>): string[] | null {
+  const params = template.params.map((p) => fillPlaceholders(p, variables).trim());
+  return params.every(Boolean) ? params : null;
+}
+
 export type BroadcastProblem =
   | "no_channel"
   | "channel_inactive"
@@ -83,6 +92,8 @@ export interface Audience {
   eligible: AudienceEntry[];
   skipped: AudienceEntry[];
   skippedByReason: Partial<Record<SkipReason, number>>;
+  /** Of the eligible, who has no WhatsApp permission on record (Meta requires it). */
+  withoutConsent: number;
 }
 
 /** Problems that block sending no matter who the audience is. */
@@ -123,17 +134,27 @@ export async function buildAudience(
   const eligible: AudienceEntry[] = [];
   const skipped: AudienceEntry[] = [];
   const skippedByReason: Partial<Record<SkipReason, number>> = {};
+  const phonesTaken = new Set<string>();
+  let withoutConsent = 0;
 
   for (const id of contactIds) {
     const f = facts.get(id);
     if (!f) continue;
     // Contacts who never talked on this channel show up as "no_conversation".
-    const decision = checkEligibility(
+    const policy = checkEligibility(
       policyInputFor(f, channel, kind, settings, { templateSet: kind === "template" ? !!template : undefined })
     );
+    let decision: typeof policy = policy;
+    if (policy.action === "send" && kind === "template" && template && f.phone) {
+      const key = phoneKey(f.phone);
+      if (!templateParamsFor(template, f.variables)) decision = { action: "skip", reason: "empty_variable" };
+      else if (phonesTaken.has(key)) decision = { action: "skip", reason: "duplicate_phone" };
+      else phonesTaken.add(key);
+    }
     const entry: AudienceEntry = { contactId: id, name: f.displayName, phone: f.phone };
     if (decision.action === "send") {
       eligible.push(entry);
+      if (kind === "template" && !f.optInAt) withoutConsent++;
     } else if (decision.action === "skip") {
       entry.reason = decision.reason;
       skipped.push(entry);
@@ -141,7 +162,7 @@ export async function buildAudience(
     }
   }
 
-  return { channel, kind, total: contactIds.length, eligible, skipped, skippedByReason };
+  return { channel, kind, total: contactIds.length, eligible, skipped, skippedByReason, withoutConsent };
 }
 
 export class BroadcastLaunchError extends Error {
@@ -352,6 +373,8 @@ export async function deliverBroadcastRecipient(
     }
     return settleSkip(decision.reason);
   }
+  const params = kind === "template" ? templateParamsFor(template!, facts.variables) : [];
+  if (!params) return settleSkip("empty_variable");
 
   // Claim (a 'sending' row is a retry of an earlier attempt; the idempotency
   // key makes re-sending it safe).
@@ -373,7 +396,7 @@ export async function deliverBroadcastRecipient(
         phone: facts.phone!,
         templateName: template!.templateName,
         templateLanguage: template!.templateLanguage,
-        templateParams: template!.params.map((p) => fillPlaceholders(p, facts.variables).trim()),
+        templateParams: params,
         idempotencyKey,
       });
       messageId = sent.messageId;
@@ -408,6 +431,13 @@ export async function deliverBroadcastRecipient(
       decision: "sent",
       platformMessageId: messageId,
     });
+    const tag = sentTagOf(broadcast.message_content);
+    if (tag) {
+      // The message is already out: a tag that fails must not make the job run again.
+      await setContactTag(supabase, broadcast.workspace_id, recipient.contact_id, tag, "add").catch((err) =>
+        console.error(`broadcast ${broadcast.id}: could not tag a recipient:`, err instanceof Error ? err.message : err)
+      );
+    }
   } catch (err) {
     const status = err instanceof ZernioSendError ? err.status : null;
     const message = err instanceof Error ? err.message : String(err);

@@ -30,7 +30,9 @@ export type SkipReason =
   | "template_not_set" // template send without a template
   | "channel_inactive"
   | "human_takeover" // a person took over the conversation
-  | "bulk_disabled"; // emergency switch is off
+  | "bulk_disabled" // emergency switch is off
+  | "duplicate_phone" // broadcast: another contact of the audience has the same number
+  | "empty_variable"; // template with a variable that would go out empty (WhatsApp refuses it)
 
 export interface QuietHours {
   /** "HH:MM", start of the allowed sending period */
@@ -209,4 +211,6 @@ export const SKIP_REASONS: SkipReason[] = [
   "channel_inactive",
   "human_takeover",
   "bulk_disabled",
+  "duplicate_phone",
+  "empty_variable",
 ];

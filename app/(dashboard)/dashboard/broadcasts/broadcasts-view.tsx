@@ -5,20 +5,13 @@ import {
   Radio,
   Pause,
   Play,
-  Users,
-  FlaskConical,
-  AtSign,
-  MessageCircle,
   Plus,
   Clock,
   CheckCircle2,
-  Send,
   Loader2,
   XCircle,
   FileEdit,
   Calendar,
-  Filter,
-  ChevronDown,
   ArrowLeft,
   AlertCircle,
   Trash2,
@@ -27,14 +20,14 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import {
-  SegmentBuilder,
-  createEmptyFilter,
-  type SegmentFilter,
-} from "@/components/segment-builder";
-import type { Database, BroadcastStatus, Json } from "@/lib/types/database";
+  BroadcastWizard,
+  type AudienceField,
+  type AudienceTag,
+  type BroadcastChannel,
+} from "@/components/broadcasts/broadcast-wizard";
+import type { Database, BroadcastStatus } from "@/lib/types/database";
 import { useT, useFormatter } from "@/lib/i18n/provider";
 import type { Formatter, Translator } from "@/lib/i18n/translator";
-import { SendWhatsAppTemplatePanel } from "@/components/flow-builder/panels/SendWhatsAppTemplatePanel";
 
 type Broadcast = Database["public"]["Tables"]["broadcasts"]["Row"];
 
@@ -85,23 +78,19 @@ function formatDate(dateStr: string | null, t: Translator, format: Formatter): s
   });
 }
 
-export interface BroadcastChannel {
-  id: string;
-  platform: string;
-  display_name: string | null;
-  username: string | null;
-  is_active: boolean;
-}
-
 export function BroadcastsView({
   broadcasts,
   workspaceId,
   channels,
+  tags,
+  fields,
   canSend,
 }: {
   broadcasts: Broadcast[];
   workspaceId: string;
   channels: BroadcastChannel[];
+  tags: AudienceTag[];
+  fields: AudienceField[];
   canSend: boolean;
 }) {
   const [showCreate, setShowCreate] = useState(false);
@@ -111,10 +100,6 @@ export function BroadcastsView({
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [items, setItems] = useState(broadcasts);
-  const [segmentFilter, setSegmentFilter] = useState<SegmentFilter>(
-    createEmptyFilter()
-  );
-  const [showSegmentFilter, setShowSegmentFilter] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Broadcast | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -146,9 +131,6 @@ export function BroadcastsView({
           status: "draft",
           message_content: {},
           channel_id: channels[0]?.id ?? null,
-          segment_filter: showSegmentFilter
-            ? (segmentFilter as unknown as Json)
-            : null,
         })
         .select()
         .single();
@@ -175,7 +157,10 @@ export function BroadcastsView({
     return (
       <BroadcastDetail
         broadcast={selectedBroadcast}
+        workspaceId={workspaceId}
         channels={channels}
+        tags={tags}
+        fields={fields}
         canSend={canSend}
         onBack={() => setSelectedId(null)}
         onUpdate={(updated) => {
@@ -221,7 +206,7 @@ export function BroadcastsView({
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !showSegmentFilter) handleCreate();
+                  if (e.key === "Enter") handleCreate();
                   if (e.key === "Escape") setShowCreate(false);
                 }}
                 autoFocus
@@ -238,8 +223,6 @@ export function BroadcastsView({
                 onClick={() => {
                   setShowCreate(false);
                   setNewName("");
-                  setShowSegmentFilter(false);
-                  setSegmentFilter(createEmptyFilter());
                 }}
                 className="rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-accent"
               >
@@ -247,38 +230,6 @@ export function BroadcastsView({
               </button>
             </div>
 
-            {/* Targeting section */}
-            <div>
-              <button
-                type="button"
-                onClick={() => setShowSegmentFilter(!showSegmentFilter)}
-                className={cn(
-                  "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
-                  showSegmentFilter
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-input text-muted-foreground hover:bg-accent hover:text-foreground"
-                )}
-              >
-                <Filter className="h-3.5 w-3.5" />
-                {t("target")}
-                <ChevronDown
-                  className={cn(
-                    "h-3 w-3 transition-transform",
-                    showSegmentFilter && "rotate-180"
-                  )}
-                />
-              </button>
-
-              {showSegmentFilter && (
-                <div className="mt-3">
-                  <SegmentBuilder
-                    value={segmentFilter}
-                    onChange={setSegmentFilter}
-                    workspaceId={workspaceId}
-                  />
-                </div>
-              )}
-            </div>
           </div>
         )}
       </div>
@@ -415,17 +366,6 @@ export function BroadcastsView({
   );
 }
 
-type Preview = {
-  problem: string | null;
-  kind?: "freeform" | "template";
-  total: number;
-  eligible: number;
-  skipped?: number;
-  skippedByReason: Record<string, number>;
-  confirmThreshold?: number;
-  quietHours?: { start: string; end: string; timeZone: string } | null;
-};
-
 type RecipientRow = {
   id: string;
   name: string | null;
@@ -444,22 +384,22 @@ const recipientStatusClass: Record<string, string> = {
   skipped: "bg-muted text-muted-foreground",
 };
 
-function channelLabel(c: BroadcastChannel) {
-  const name = c.display_name || c.username || c.platform;
-  const platform = c.platform === "whatsapp" ? "WhatsApp" : c.platform === "instagram" ? "Instagram" : c.platform;
-  return `${platform} · ${name}`;
-}
-
 function BroadcastDetail({
   broadcast,
+  workspaceId,
   channels,
+  tags,
+  fields,
   canSend,
   onBack,
   onUpdate,
   onDeleted,
 }: {
   broadcast: Broadcast;
+  workspaceId: string;
   channels: BroadcastChannel[];
+  tags: AudienceTag[];
+  fields: AudienceField[];
   canSend: boolean;
   onBack: () => void;
   onUpdate: (updated: Broadcast) => void;
@@ -469,21 +409,8 @@ function BroadcastDetail({
   const tc = useT("common");
   const format = useFormatter();
 
-  const messageContent = broadcast.message_content as { text?: string } | null;
-  const [messageText, setMessageText] = useState(messageContent?.text || "");
-  const [channelId, setChannelId] = useState(broadcast.channel_id ?? channels[0]?.id ?? "");
-  const [template, setTemplate] = useState<Record<string, unknown>>(
-    (broadcast.template as Record<string, unknown> | null) ?? {}
-  );
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [confirmText, setConfirmText] = useState("");
-  const [testTarget, setTestTarget] = useState("");
-  const [testing, setTesting] = useState(false);
-  const [scheduleAt, setScheduleAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [recipients, setRecipients] = useState<RecipientRow[]>([]);
   const [recipientFilter, setRecipientFilter] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -492,135 +419,12 @@ function BroadcastDetail({
   const isRunning = broadcast.status === "sending" || broadcast.status === "paused";
   const status = statusConfig[broadcast.status];
   const StatusIcon = status.icon;
-  const channel = channels.find((c) => c.id === channelId) ?? null;
-  const isWhatsApp = channel?.platform === "whatsapp";
-
   const reasonLabel = (r: string | null | undefined) => (r ? t(`reasons.${r}`) : "");
   const errorLabel = (code: string, extra?: Record<string, unknown>) => {
     const key = `errors.${code}`;
     const label = t(key, extra as Record<string, string | number> | undefined);
     return label.endsWith(key) ? code : label;
   };
-
-  // Draft changes invalidate the last preview.
-  useEffect(() => {
-    setPreview(null);
-    setConfirmText("");
-  }, [channelId, messageText, template]);
-
-  async function saveDraft(): Promise<Broadcast | null> {
-    const supabase = createClient();
-    const tpl =
-      isWhatsApp && template.templateName
-        ? {
-            templateName: template.templateName,
-            templateLanguage: template.templateLanguage,
-            params: template.params ?? [],
-            templateBody: template.templateBody ?? "",
-          }
-        : null;
-    const { data, error: err } = await supabase
-      .from("broadcasts")
-      .update({
-        channel_id: channelId || null,
-        message_content: { text: messageText.trim() } as unknown as Json,
-        template: tpl as unknown as Json,
-      })
-      .eq("id", broadcast.id)
-      .select()
-      .single();
-    if (err) {
-      setError(err.message || t("saveFailed"));
-      return null;
-    }
-    if (data) onUpdate(data);
-    return data;
-  }
-
-  async function handleSave() {
-    setBusy(true);
-    setError(null);
-    setSuccess(null);
-    const saved = await saveDraft();
-    if (saved) setSuccess(tc("saved"));
-    setBusy(false);
-  }
-
-  async function handleCheck() {
-    setChecking(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      if (!(await saveDraft())) return;
-      const res = await fetch(`/api/v1/broadcasts/${broadcast.id}/preview`);
-      const data = (await res.json()) as Preview & { error?: string };
-      if (!res.ok) throw new Error(data.error || t("sendFailed"));
-      setPreview(data);
-      if (data.problem) setError(errorLabel(data.problem));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("sendFailed"));
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  async function handleTest() {
-    if (!testTarget.trim()) return;
-    setTesting(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      if (!(await saveDraft())) return;
-      const res = await fetch(`/api/v1/broadcasts/${broadcast.id}/test`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ target: testTarget.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        const detail = data.reason ? ` — ${reasonLabel(data.reason)}` : data.detail ? ` — ${data.detail}` : "";
-        throw new Error(`${errorLabel(data.error)}${detail}`);
-      }
-      setSuccess(t("testSent", { name: data.contact || testTarget }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("sendFailed"));
-    } finally {
-      setTesting(false);
-    }
-  }
-
-  const needsConfirm = !!preview && preview.eligible > (preview.confirmThreshold ?? 50);
-  const confirmOk = !needsConfirm || Number(confirmText) === preview?.eligible;
-
-  async function handleSend(schedule: boolean) {
-    if (!preview || preview.problem || preview.eligible === 0 || !confirmOk) return;
-    setBusy(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await fetch(`/api/v1/broadcasts/${broadcast.id}/send`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          confirmCount: preview.eligible,
-          scheduleAt: schedule && scheduleAt ? new Date(scheduleAt).toISOString() : undefined,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(errorLabel(data.error, data));
-      if (data.status === "scheduled") {
-        setSuccess(t("scheduledFor", { date: formatDate(data.scheduledFor, t, format), count: data.eligible }));
-        onUpdate({ ...broadcast, status: "scheduled", scheduled_for: data.scheduledFor });
-      } else {
-        setSuccess(t("sendingTo", { count: data.totalRecipients }));
-        onUpdate({ ...broadcast, status: "sending", total_recipients: data.totalRecipients });
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("sendFailed"));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const canDelete = canSend && !isRunning;
 
@@ -685,9 +489,6 @@ function BroadcastDetail({
     { label: t("failed"), value: broadcast.failed, cls: "text-red-600" },
     { label: t("skipped"), value: broadcast.skipped, cls: "text-muted-foreground" },
   ];
-
-  const inputCls =
-    "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60";
 
   return (
     <div className="flex h-full flex-col">
@@ -788,7 +589,7 @@ function BroadcastDetail({
 
       {/* Content */}
       <div className="flex-1 overflow-auto px-4 py-4 sm:px-8 sm:py-6">
-        <div className="mx-auto max-w-2xl space-y-6">
+        <div className={cn("mx-auto space-y-6", isDraft ? "max-w-5xl" : "max-w-2xl")}>
           {!isDraft && (
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
               {stats.map((s) => (
@@ -800,209 +601,22 @@ function BroadcastDetail({
             </div>
           )}
 
-          {/* Channel */}
-          <div className="space-y-2">
-            <label className="text-sm font-medium">{t("channel")}</label>
-            {channels.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("noChannels")}</p>
-            ) : (
-              <select
-                value={channelId}
-                onChange={(e) => setChannelId(e.target.value)}
-                disabled={!isDraft}
-                className={inputCls}
-              >
-                {channels.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {channelLabel(c)}
-                  </option>
-                ))}
-              </select>
-            )}
-            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-              {isWhatsApp ? (
-                <MessageCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              ) : (
-                <AtSign className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              )}
-              {isWhatsApp ? t("whatsappRule") : t("instagramRule")}
-            </p>
-          </div>
-
-          {/* Content: text (Instagram) or template (WhatsApp) */}
-          {isWhatsApp ? (
-            <div className={cn("rounded-lg border border-border bg-card p-4", !isDraft && "pointer-events-none opacity-70")}>
-              <SendWhatsAppTemplatePanel
-                audience
-                data={{ ...template, channelId }}
-                onChange={(next) => setTemplate(next)}
-              />
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <label className="text-sm font-medium">{t("message")}</label>
-              <textarea
-                value={messageText}
-                onChange={(e) => setMessageText(e.target.value)}
-                disabled={!isDraft}
-                placeholder={t("messagePlaceholder")}
-                rows={6}
-                className={cn(inputCls, "px-4 py-3")}
-              />
-              <p className="text-xs text-muted-foreground">{t("variablesHint")}</p>
-            </div>
-          )}
-
-          {broadcast.segment_filter && (
-            <div className="rounded-lg border border-border bg-card p-4">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                <Filter className="h-4 w-4 text-muted-foreground" />
-                {t("segmentApplied")}
-              </div>
-              <pre className="mt-2 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground">
-                {JSON.stringify(broadcast.segment_filter, null, 2)}
-              </pre>
-            </div>
-          )}
-
           {error && (
             <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-400">
               <AlertCircle className="h-4 w-4 shrink-0" />
               {error}
             </div>
           )}
-          {success && (
-            <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700 dark:border-green-900/50 dark:bg-green-900/20 dark:text-green-400">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              {success}
-            </div>
-          )}
-
           {isDraft && canSend && (
-            <>
-              {/* 1. Audience preview */}
-              <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-medium">
-                    <Users className="h-4 w-4 text-muted-foreground" />
-                    {t("audienceTitle")}
-                  </div>
-                  <button
-                    onClick={handleCheck}
-                    disabled={checking || !channelId}
-                    className="inline-flex items-center gap-2 rounded-lg border border-input bg-background px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
-                  >
-                    {checking && <Loader2 className="h-4 w-4 animate-spin" />}
-                    {t("checkAudience")}
-                  </button>
-                </div>
-                {preview && !preview.problem && (
-                  <div className="space-y-2 text-sm">
-                    <p>
-                      {t("audienceSummary", { eligible: preview.eligible, total: preview.total })}
-                    </p>
-                    {Object.keys(preview.skippedByReason).length > 0 && (
-                      <ul className="space-y-1 text-xs text-muted-foreground">
-                        {Object.entries(preview.skippedByReason)
-                          .sort((a, b) => b[1] - a[1])
-                          .map(([reason, n]) => (
-                            <li key={reason}>
-                              {n} · {reasonLabel(reason)}
-                            </li>
-                          ))}
-                      </ul>
-                    )}
-                    {preview.quietHours && (
-                      <p className="text-xs text-muted-foreground">
-                        {t("quietHoursNote", { start: preview.quietHours.start, end: preview.quietHours.end })}
-                      </p>
-                    )}
-                  </div>
-                )}
-                {!preview && <p className="text-xs text-muted-foreground">{t("audienceHint")}</p>}
-              </div>
-
-              {/* 2. Test */}
-              <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <FlaskConical className="h-4 w-4 text-muted-foreground" />
-                  {t("testTitle")}
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    value={testTarget}
-                    onChange={(e) => setTestTarget(e.target.value)}
-                    placeholder={isWhatsApp ? t("testPlaceholderPhone") : t("testPlaceholderUser")}
-                    className={inputCls}
-                  />
-                  <button
-                    onClick={handleTest}
-                    disabled={testing || !testTarget.trim() || !channelId}
-                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-input bg-background px-4 py-2 text-sm hover:bg-accent disabled:opacity-50"
-                  >
-                    {testing && <Loader2 className="h-4 w-4 animate-spin" />}
-                    {t("sendTest")}
-                  </button>
-                </div>
-                <p className="text-xs text-muted-foreground">{isWhatsApp ? t("testHintPhone") : t("testHintUser")}</p>
-              </div>
-
-              {/* 3. Send */}
-              {preview && !preview.problem && preview.eligible > 0 && (
-                <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-                  {needsConfirm && (
-                    <div>
-                      <label className="text-sm font-medium">
-                        {t("confirmLabel", { count: preview.eligible })}
-                      </label>
-                      <input
-                        value={confirmText}
-                        onChange={(e) => setConfirmText(e.target.value.replace(/\D/g, ""))}
-                        inputMode="numeric"
-                        placeholder={String(preview.eligible)}
-                        className={cn(inputCls, "mt-1.5 max-w-[160px]")}
-                      />
-                    </div>
-                  )}
-                  <div className="flex flex-wrap items-end gap-3">
-                    <button
-                      onClick={() => handleSend(false)}
-                      disabled={busy || !confirmOk}
-                      className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                    >
-                      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                      {t("sendToCount", { count: preview.eligible })}
-                    </button>
-                    <div className="flex items-end gap-2">
-                      <input
-                        type="datetime-local"
-                        value={scheduleAt}
-                        onChange={(e) => setScheduleAt(e.target.value)}
-                        className={cn(inputCls, "w-auto")}
-                      />
-                      <button
-                        onClick={() => handleSend(true)}
-                        disabled={busy || !confirmOk || !scheduleAt}
-                        className="inline-flex items-center gap-2 rounded-lg border border-input bg-background px-4 py-2.5 text-sm hover:bg-accent disabled:opacity-50"
-                      >
-                        <Calendar className="h-4 w-4" />
-                        {t("schedule")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <button
-                  onClick={handleSave}
-                  disabled={busy}
-                  className="inline-flex items-center gap-2 rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-accent disabled:opacity-50"
-                >
-                  {t("saveDraft")}
-                </button>
-              </div>
-            </>
+            <BroadcastWizard
+              broadcast={broadcast}
+              workspaceId={workspaceId}
+              channels={channels}
+              tags={tags}
+              fields={fields}
+              onSaved={onUpdate}
+              onLaunched={onUpdate}
+            />
           )}
 
           {isDraft && !canSend && <p className="text-sm text-muted-foreground">{t("onlyAdmins")}</p>}

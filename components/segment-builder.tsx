@@ -206,7 +206,8 @@ function FilterRuleRow({
       case "tag":
         return (
           <select
-            value={rule.value}
+            // Filters made elsewhere (MCP) hold the tag's name instead of its id.
+            value={tags.find((tag) => tag.name === rule.value)?.id ?? rule.value}
             onChange={(e) => onChange({ ...rule, value: e.target.value })}
             className="rounded-lg border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
           >
@@ -222,7 +223,7 @@ function FilterRuleRow({
         return (
           <div className="flex items-center gap-2">
             <select
-              value={rule.value.split("::")[0] || ""}
+              value={rule.value.split(":")[0] || ""}
               onChange={(e) => {
                 const fieldSlug = e.target.value;
                 const existingVal = rule.value.split("::")[1] || "";

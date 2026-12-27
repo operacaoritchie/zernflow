@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { loadBroadcastForUser } from "@/lib/broadcast-api";
-import { broadcastKind, broadcastText, checkBroadcastSetup, parseTemplate } from "@/lib/broadcasts";
+import { broadcastKind, broadcastText, checkBroadcastSetup, parseTemplate, templateParamsFor } from "@/lib/broadcasts";
 import { checkEligibility, classifySendError } from "@/lib/send-policy";
 import { fillPlaceholders, loadContactFacts, policyInputFor, recordAttempt } from "@/lib/send-context";
 import { normalizeWhatsAppPhone } from "@/lib/whatsapp-templates";
@@ -58,6 +58,11 @@ export async function POST(
     return NextResponse.json({ error: "not_eligible", reason: decision.reason, contact: facts.displayName }, { status: 400 });
   }
 
+  const templateParams = kind === "template" ? templateParamsFor(template!, facts.variables) : [];
+  if (!templateParams) {
+    return NextResponse.json({ error: "not_eligible", reason: "empty_variable", contact: facts.displayName }, { status: 400 });
+  }
+
   try {
     let messageId: string | null;
     if (kind === "template") {
@@ -66,7 +71,7 @@ export async function POST(
         phone: facts.phone!,
         templateName: template!.templateName,
         templateLanguage: template!.templateLanguage,
-        templateParams: template!.params.map((p) => fillPlaceholders(p, facts.variables).trim()),
+        templateParams,
         idempotencyKey: randomUUID(),
       }));
     } else {
