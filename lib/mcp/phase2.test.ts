@@ -32,10 +32,10 @@ const trigger = { id: "t", type: "trigger", data: { triggerType: "keyword", keyw
 const msg = { id: "m", type: "sendMessage", data: { messages: [{ text: "Oi!" }] } };
 
 describe("registry after phase 2", () => {
-  it("adds 2 read tools and 9 write tools, none of which reaches a lead", () => {
+  it("has 9 write tools that never reach a lead, and publishing needs the act scope", () => {
     const names = MCP_TOOLS.map((t) => t.name);
-    expect(names.length).toBe(29);
-    expect(new Set(names).size).toBe(29);
+    expect(names.length).toBe(30);
+    expect(new Set(names).size).toBe(30);
     const writes = MCP_TOOLS.filter((t) => t.scope === "write").map((t) => t.name).sort();
     expect(writes).toEqual(["broadcast_save_draft", "contact_note_add", "contact_update", "field_create", "flow_clone", "flow_create", "flow_update", "sequence_save_draft", "tag_create"]);
     for (const t of MCP_TOOLS.filter((x) => x.scope === "write")) {
@@ -44,7 +44,10 @@ describe("registry after phase 2", () => {
     }
     expect(names).toContain("flow_validate");
     expect(names).toContain("flow_simulate");
-    for (const n of names) expect(/send|publish|schedule|delete/.test(n)).toBe(false);
+    for (const n of names) expect(/send|schedule|delete/.test(n)).toBe(false);
+    const acts = MCP_TOOLS.filter((t) => t.scope === "act");
+    expect(acts.map((t) => t.name)).toEqual(["flow_publish"]);
+    expect(acts[0].annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
     for (const n of ["flow_validate", "flow_simulate"]) expect(MCP_TOOLS.find((t) => t.name === n)!.scope).toBe("read");
   });
 });
@@ -110,6 +113,66 @@ describe("flow tools", () => {
     const s = await run("flow_simulate", { nodes: [trigger, msg], edges: [{ source: "t", target: "m" }], message: "quero o curso" }, db);
     expect(JSON.stringify(s)).toContain("Oi!");
     expect(db.writes.length).toBe(0);
+  });
+});
+
+describe("flow_publish", () => {
+  const edges = [{ source: "t", target: "m" }];
+  const comment = { id: "t", type: "trigger", data: { triggerType: "comment_keyword", alsoMatchInDms: true, channelId: "ch", keywords: [{ value: "CURSO", matchType: "startsWith" }] } };
+  const novo = { ...msg, data: { messages: [{ text: "Novo texto" }] } };
+  const live = (over: object = {}) =>
+    fakeDb({
+      flows: [{ id: F1, workspace_id: W, name: "A", status: "published", version: 19, nodes: [trigger, msg], edges, viewport: null, updated_at: STAMP, ...over }],
+      channels: [{ id: "ch", workspace_id: W }],
+      flow_versions: [{ id: "v19", flow_id: F1, version: 19, nodes: [trigger, msg], edges }],
+      triggers: [
+        { id: "old", flow_id: F1, type: "keyword", channel_id: "ch", config: { builderManaged: true }, is_active: true },
+        { id: "growth", flow_id: F1, type: "comment_keyword", channel_id: "ch", config: {}, is_active: true },
+        { id: "growth-off", flow_id: F1, type: "comment_keyword", channel_id: "ch", config: {}, is_active: false },
+        { id: "other", flow_id: "f-other", type: "keyword", channel_id: null, config: {}, is_active: true },
+      ],
+    });
+  const args = { flow_id: F1, expected_updated_at: STAMP };
+
+  it("replaces a live flow in place, with a new version and its triggers", async () => {
+    const db = live();
+    const r = await run("flow_publish", { ...args, nodes: [comment, novo], edges }, db);
+    expect(r).toMatchObject({ id: F1, status: "published", version: 20, previous_version: 19 });
+    expect(db.tables.flows).toHaveLength(1);
+    expect(JSON.stringify(db.tables.flows[0].nodes)).toContain("Novo texto");
+    expect(db.tables.flow_versions.map((v) => v.version)).toEqual([19, 20]);
+    const mine = db.tables.triggers.filter((t) => t.flow_id === F1);
+    expect(mine.map((t) => t.type).sort()).toEqual(["comment_keyword", "comment_keyword", "comment_keyword", "keyword"]);
+    expect(mine.some((t) => t.id === "old")).toBe(false);
+    // Rules made in the Growth tab stay, and one that was turned off stays off.
+    expect(mine.find((t) => t.id === "growth")!.is_active).toBe(true);
+    expect(mine.find((t) => t.id === "growth-off")!.is_active).toBe(false);
+    expect(db.tables.triggers.some((t) => t.id === "other")).toBe(true);
+  });
+  it("keeps what was live when it had been edited since the last version", async () => {
+    const db = live({ nodes: [trigger, { ...msg, data: { messages: [{ text: "Editado ao vivo" }] } }] });
+    const r = await run("flow_publish", { ...args, nodes: [comment, novo], edges }, db);
+    expect(r).toMatchObject({ version: 21, previous_version: 20 });
+    expect(JSON.stringify(db.tables.flow_versions.find((v) => v.version === 20))).toContain("Editado ao vivo");
+  });
+  it("publishes a saved draft and turns its triggers back on", async () => {
+    const db = live({ status: "draft" });
+    await run("flow_publish", args, db);
+    expect(db.tables.flows[0].status).toBe("published");
+    expect(db.tables.triggers.find((t) => t.id === "growth-off")!.is_active).toBe(true);
+  });
+  it("changes nothing when the flow has errors, moved on, or belongs to someone else", async () => {
+    const cases: Array<[ReturnType<typeof live>, object, RegExp]> = [
+      [live(), { ...args, nodes: [trigger, msg], edges: [] }, /not published/],
+      [live(), { ...args, expected_updated_at: "2026-11-27T10:00:00.000Z" }, /changed since/],
+      [live({ workspace_id: OTHER }), args, /not found/],
+      [live({ status: "archived" }), args, /archived/],
+    ];
+    for (const [db, a, why] of cases) {
+      await rejects(run("flow_publish", a as Record<string, unknown>, db), why);
+      expect(db.writes).toEqual([]);
+      expect(db.tables.triggers).toHaveLength(4);
+    }
   });
 });
 

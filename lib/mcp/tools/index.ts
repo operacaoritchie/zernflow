@@ -9,7 +9,7 @@ import { SEQUENCE_TOOLS } from "./sequences";
 import { TEMPLATE_TOOLS } from "./templates";
 import { ACTIVITY_TOOLS } from "./activity";
 import { FLOW_CHECK_TOOLS } from "./flow-check";
-import { FLOW_WRITE_TOOLS } from "./flows-write";
+import { FLOW_WRITE_TOOLS, flowPublish } from "./flows-write";
 import { CONTACT_WRITE_TOOLS } from "./contacts-write";
 import { CATALOG_WRITE_TOOLS } from "./catalog-write";
 import { DRAFT_TOOLS } from "./drafts-write";
@@ -31,4 +31,6 @@ export const MCP_TOOLS: McpTool[] = [
   ...CONTACT_WRITE_TOOLS,
   ...CATALOG_WRITE_TOOLS,
   ...DRAFT_TOOLS,
+  // scope "act": changes what people receive
+  flowPublish,
 ];

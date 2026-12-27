@@ -126,6 +126,12 @@ export function writeTool(def: WriteToolDef): McpTool {
   };
 }
 
+/** A tool that changes what people receive (scope "act"). */
+export function actTool(def: ReadToolDef): McpTool {
+  const tool = writeTool(def);
+  return { ...tool, scope: "act", annotations: { ...tool.annotations, destructiveHint: true, openWorldHint: true } };
+}
+
 export function strList(args: Args, key: string, maxItems = 50, maxLen = 80): string[] {
   const v = args[key];
   if (v === undefined || v === null) return [];
