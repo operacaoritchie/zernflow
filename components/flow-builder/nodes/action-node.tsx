@@ -19,6 +19,7 @@ import type { NodeType } from "@/lib/types/database";
 import { useT } from "@/lib/i18n/provider";
 import type { Translator } from "@/lib/i18n/translator";
 import { NodeAnalyticsBadge } from "../node-analytics-badge";
+import { HEADER_HANDLE } from "./handle-style";
 
 export interface ActionNodeProps {
   label?: string;
@@ -191,7 +192,8 @@ export function ActionNode({ id, data, selected }: NodeProps) {
       <NodeAnalyticsBadge nodeId={id} />
       <Handle
         type="target"
-        position={Position.Top}
+        position={Position.Left}
+        style={HEADER_HANDLE}
         className="!h-3 !w-3 !border-2 !border-gray-400 !bg-white"
       />
       <div
@@ -212,37 +214,42 @@ export function ActionNode({ id, data, selected }: NodeProps) {
         )}
       </div>
       {isAbSplit && paths.length > 0 ? (
-        <>
+        <div className="border-t border-border py-1">
           {paths.map((path, i) => (
-            <Handle
-              key={path.name}
-              type="source"
-              position={Position.Bottom}
-              id={`split-${i}`}
-              style={{ left: `${((i + 1) / (paths.length + 1)) * 100}%` }}
-              className="!h-3 !w-3 !border-2 !border-gray-400 !bg-white"
-            />
+            <div
+              key={i}
+              className="relative px-3 py-1 text-right text-[10px] font-medium text-muted-foreground"
+            >
+              <span className="block truncate">
+                {path.name} · {path.weight}%
+              </span>
+              <Handle
+                type="source"
+                position={Position.Right}
+                id={`split-${i}`}
+                className="!h-3 !w-3 !border-2 !border-gray-400 !bg-white"
+              />
+            </div>
           ))}
-        </>
+        </div>
       ) : (
         <Handle
           type="source"
-          position={Position.Bottom}
+          position={Position.Right}
+          style={HEADER_HANDLE}
           className="!h-3 !w-3 !border-2 !border-gray-400 !bg-white"
         />
       )}
       {outcomeHandle && (
-        <>
+        <div className="relative border-t border-border px-3 py-1.5 text-right text-[10px] font-medium text-amber-600">
+          {t(`handles.${outcomeHandle}`)}
           <Handle
             type="source"
             position={Position.Right}
             id={outcomeHandle}
             className="!h-3 !w-3 !border-2 !border-amber-500 !bg-white"
           />
-          <span className="pointer-events-none absolute -right-1 top-1/2 translate-x-full -translate-y-1/2 pl-2 text-[10px] font-medium text-amber-600">
-            {t(`handles.${outcomeHandle}`)}
-          </span>
-        </>
+        </div>
       )}
     </div>
   );

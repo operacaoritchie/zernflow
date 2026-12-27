@@ -303,6 +303,8 @@
     "publishFailed": "No se pudo publicar",
     "flowName": "Nombre del flujo",
     "savedAt": "Guardado a las {time}",
+    "arrange": "Organizar",
+    "arrangeHint": "Ordenar los bloques de izquierda a derecha",
     "testButton": "Probar",
     "history": "Historial",
     "export": "Exportar",

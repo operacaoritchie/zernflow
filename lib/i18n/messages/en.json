@@ -303,6 +303,8 @@
     "publishFailed": "Failed to publish",
     "flowName": "Flow name",
     "savedAt": "Saved {time}",
+    "arrange": "Arrange",
+    "arrangeHint": "Lay the blocks out from left to right",
     "testButton": "Test",
     "history": "History",
     "export": "Export",

@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n/provider";
 import { toEditorRule, type ConditionRule } from "@/lib/flow-engine/conditions";
 import { NodeAnalyticsBadge } from "../node-analytics-badge";
+import { HEADER_HANDLE } from "./handle-style";
 
 export interface ConditionNodeProps {
   label?: string;
@@ -39,7 +40,8 @@ export function ConditionNode({ id, data, selected }: NodeProps) {
       <NodeAnalyticsBadge nodeId={id} />
       <Handle
         type="target"
-        position={Position.Top}
+        position={Position.Left}
+        style={HEADER_HANDLE}
         className="!h-3 !w-3 !border-2 !border-amber-500 !bg-white"
       />
       <div className="flex items-center gap-2 rounded-t-lg bg-amber-500 px-3 py-2 text-white">
@@ -70,26 +72,26 @@ export function ConditionNode({ id, data, selected }: NodeProps) {
           <p className="mt-1 text-xs text-muted-foreground italic">{t("noConditions")}</p>
         )}
       </div>
-      <div className="flex justify-between border-t border-border px-3 py-1.5">
-        <span className="text-[10px] font-medium text-emerald-600">
+      <div className="border-t border-border py-1">
+        <div className="relative px-3 py-1 text-right text-[10px] font-medium text-emerald-600">
           {t("yes")}
-        </span>
-        <span className="text-[10px] font-medium text-red-500">{t("no")}</span>
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="yes"
+            className="!h-3 !w-3 !border-2 !border-emerald-500 !bg-white"
+          />
+        </div>
+        <div className="relative px-3 py-1 text-right text-[10px] font-medium text-red-500">
+          {t("no")}
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="no"
+            className="!h-3 !w-3 !border-2 !border-red-500 !bg-white"
+          />
+        </div>
       </div>
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="yes"
-        style={{ left: "30%" }}
-        className="!h-3 !w-3 !border-2 !border-emerald-500 !bg-white"
-      />
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="no"
-        style={{ left: "70%" }}
-        className="!h-3 !w-3 !border-2 !border-red-500 !bg-white"
-      />
     </div>
   );
 }

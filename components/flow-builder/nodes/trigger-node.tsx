@@ -5,6 +5,7 @@ import { Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n/provider";
 import { NodeAnalyticsBadge } from "../node-analytics-badge";
+import { HEADER_HANDLE } from "./handle-style";
 
 export interface TriggerNodeProps {
   label?: string;
@@ -75,7 +76,8 @@ export function TriggerNode({ id, data, selected }: NodeProps) {
       </div>
       <Handle
         type="source"
-        position={Position.Bottom}
+        position={Position.Right}
+        style={HEADER_HANDLE}
         className="!h-3 !w-3 !border-2 !border-emerald-500 !bg-white"
       />
     </div>

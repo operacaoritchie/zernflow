@@ -19,7 +19,7 @@ import "@xyflow/react/dist/style.css";
 
 import { useCallback, useRef, useState, type DragEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Save, Rocket, Loader2, History, Play, Download, Trash2, BarChart3, Plus, PauseCircle } from "lucide-react";
+import { ArrowLeft, Save, Rocket, Loader2, History, Play, Download, Trash2, BarChart3, Plus, PauseCircle, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { createClient } from "@/lib/supabase/client";
@@ -38,6 +38,8 @@ import { TestPanel } from "./panels/TestPanel";
 import { useT, useFormatter } from "@/lib/i18n/provider";
 import { FlowAnalyticsProvider, useFlowAnalytics } from "./analytics-context";
 import { toEditorEdges, toEditorNodes } from "@/lib/flow-engine/normalize-nodes";
+import { arrangeLeftToRight, isTopDown } from "@/lib/flow-layout";
+import { FlowEdge } from "./flow-edge";
 
 type Flow = Database["public"]["Tables"]["flows"]["Row"];
 
@@ -128,21 +130,28 @@ function AnalyticsSummaryBar() {
   );
 }
 
+const edgeTypes = { default: FlowEdge };
+
+/** A horizontal flow is wide: allow zooming out far enough to see all of it. */
+const MIN_ZOOM = 0.15;
+const FIT_VIEW = { padding: 0.1, maxZoom: 1 };
+
 function FlowCanvasInner({ flow }: FlowCanvasProps) {
   const router = useRouter();
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, fitView } = useReactFlow();
   const supabase = createClient();
 
-  const initialNodes: Node[] = Array.isArray(flow.nodes)
-    ? toEditorNodes(flow.nodes as unknown as Node[])
-    : [];
-  const initialEdges: Edge[] = Array.isArray(flow.edges)
-    ? toEditorEdges(initialNodes, flow.edges as unknown as Edge[])
-    : [];
+  const [initial] = useState(() => {
+    const nodes = Array.isArray(flow.nodes) ? toEditorNodes(flow.nodes as unknown as Node[]) : [];
+    const edges = Array.isArray(flow.edges) ? toEditorEdges(nodes, flow.edges as unknown as Edge[]) : [];
+    // Flows drawn before the editor was horizontal open already arranged. Only
+    // the screen changes: positions are stored when the person saves.
+    return { nodes: isTopDown(nodes, edges) ? arrangeLeftToRight(nodes, edges) : nodes, edges };
+  });
 
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+  const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [flowName, setFlowName] = useState(flow.name);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -264,6 +273,11 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
   const onPaneClick = useCallback(() => {
     setSelectedNodeId(null);
   }, []);
+
+  const arrange = useCallback(() => {
+    setNodes((nds) => arrangeLeftToRight(nds, edges));
+    requestAnimationFrame(() => fitView({ ...FIT_VIEW, duration: 300 }));
+  }, [setNodes, edges, fitView]);
 
   const onNodeDataChange = useCallback(
     (nodeId: string, newData: Record<string, unknown>) => {
@@ -463,6 +477,15 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
             <span className="hidden md:inline">{t("analytics.toggle")}</span>
           </button>
           <button
+            onClick={arrange}
+            disabled={nodes.length === 0}
+            title={t("arrangeHint")}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background h-9 px-2.5 py-1.5 text-sm font-medium md:h-auto md:px-3 hover:bg-accent transition-colors disabled:opacity-50"
+          >
+            <Workflow className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">{t("arrange")}</span>
+          </button>
+          <button
             onClick={() => {
               setTestPanelOpen(!testPanelOpen);
               if (!testPanelOpen) {
@@ -620,8 +643,10 @@ function FlowCanvasInner({ flow }: FlowCanvasProps) {
             onNodeClick={onNodeClick}
             onPaneClick={onPaneClick}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             fitView
-            fitViewOptions={{ padding: 0.2 }}
+            fitViewOptions={FIT_VIEW}
+            minZoom={MIN_ZOOM}
             deleteKeyCode={["Backspace", "Delete"]}
             proOptions={{ hideAttribution: true }}
             className="bg-background"

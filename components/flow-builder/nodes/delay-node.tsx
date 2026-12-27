@@ -5,6 +5,7 @@ import { Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n/provider";
 import { NodeAnalyticsBadge } from "../node-analytics-badge";
+import { HEADER_HANDLE } from "./handle-style";
 
 export interface DelayNodeProps {
   label?: string;
@@ -32,7 +33,8 @@ export function DelayNode({ id, data, selected }: NodeProps) {
       <NodeAnalyticsBadge nodeId={id} />
       <Handle
         type="target"
-        position={Position.Top}
+        position={Position.Left}
+        style={HEADER_HANDLE}
         className="!h-3 !w-3 !border-2 !border-purple-500 !bg-white"
       />
       <div className="flex items-center gap-2 rounded-t-lg bg-purple-500 px-3 py-2 text-white">
@@ -52,7 +54,8 @@ export function DelayNode({ id, data, selected }: NodeProps) {
       </div>
       <Handle
         type="source"
-        position={Position.Bottom}
+        position={Position.Right}
+        style={HEADER_HANDLE}
         className="!h-3 !w-3 !border-2 !border-purple-500 !bg-white"
       />
     </div>
