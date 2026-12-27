@@ -15,6 +15,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { PlatformIcon } from "@/components/platform-icon";
+import { TagEditor } from "@/components/contacts/tag-editor";
 import type { Database, Platform } from "@/lib/types/database";
 import { useT, useFormatter } from "@/lib/i18n/provider";
 import type { Formatter, Translator } from "@/lib/i18n/translator";
@@ -324,29 +325,14 @@ export function ContactPanel({
                 <Tag className="h-3 w-3" />
                 {t("tags")}
               </h4>
-              {details.tags.length > 0 ? (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {details.tags.map((tag) => (
-                    <span
-                      key={tag.id}
-                      className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-xs"
-                      style={
-                        tag.color
-                          ? {
-                              backgroundColor: `${tag.color}20`,
-                              borderColor: `${tag.color}40`,
-                              color: tag.color,
-                            }
-                          : undefined
-                      }
-                    >
-                      {tag.name}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-1 text-xs text-muted-foreground">{t("noTags")}</p>
-              )}
+              <div className="mt-2">
+                <TagEditor
+                  key={details.contact.id}
+                  contactId={details.contact.id}
+                  workspaceId={details.contact.workspace_id}
+                  initialTags={details.tags}
+                />
+              </div>
             </div>
 
             {/* Custom fields */}

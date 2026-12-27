@@ -53,6 +53,26 @@ export function hasSegmentRules(filter: unknown): boolean {
   return !!f?.groups?.some((g) => (g.rules ?? []).length > 0);
 }
 
+/** "slug::value" (filter screen) or "slug:value" (MCP). */
+function fieldRule(value: string): { slug: string; value: string } {
+  const at = value.indexOf(":");
+  if (at < 0) return { slug: value, value: "" };
+  return { slug: value.slice(0, at), value: value.slice(value[at + 1] === ":" ? at + 2 : at + 1) };
+}
+
+/** A rule still missing its value reaches nobody, so it can never widen the audience by accident. */
+export function isCompleteRule(rule: Pick<SegmentRule, "field" | "value">): boolean {
+  const value = String(rule.value ?? "").trim();
+  if (rule.field === "custom_field") {
+    const f = fieldRule(value);
+    return !!f.slug && !!f.value.trim();
+  }
+  if (rule.field === "last_interaction") return !Number.isNaN(new Date(value).getTime());
+  return !!value;
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export async function resolveSegmentContacts(
   supabase: SupabaseClient<Database>,
   workspaceId: string,
@@ -78,6 +98,11 @@ export async function resolveSegmentContacts(
   return Array.from(final);
 }
 
+/** A rule that could not be read must stop the send: an ignored exclusion would message the wrong people. */
+function must(error: { message: string } | null) {
+  if (error) throw new Error(`could not read the audience: ${error.message}`);
+}
+
 async function inChunks<T>(ids: string[], fn: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
   const out: T[] = [];
   for (let i = 0; i < ids.length; i += 300) out.push(...(await fn(ids.slice(i, i + 300))));
@@ -90,26 +115,28 @@ async function evaluateRule(
   rule: SegmentRule,
   allContactIds: Set<string>
 ): Promise<Set<string>> {
+  if (!isCompleteRule(rule)) return new Set();
   const contactIds = Array.from(allContactIds);
 
   switch (rule.field) {
     case "has_tag":
     case "missing_tag": {
-      const { data: tag } = await supabase
-        .from("tags")
-        .select("id")
-        .eq("workspace_id", workspaceId)
-        .eq("name", rule.value)
-        .maybeSingle();
-
+      // The filter screen saves the tag's id; flows, tag chips and the MCP, its name.
+      const find = (column: "id" | "name") =>
+        supabase.from("tags").select("id").eq("workspace_id", workspaceId).eq(column, rule.value).maybeSingle();
+      let { data: tag, error } = await find("name");
+      if (!tag && !error && UUID.test(rule.value)) ({ data: tag, error } = await find("id"));
+      must(error);
       if (!tag) return rule.field === "missing_tag" ? new Set(contactIds) : new Set();
 
+      const tagId = tag.id;
       const tagged = await inChunks(contactIds, async (chunk) => {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from("contact_tags")
           .select("contact_id")
-          .eq("tag_id", tag.id)
+          .eq("tag_id", tagId)
           .in("contact_id", chunk);
+        must(error);
         return (data ?? []).map((t) => t.contact_id);
       });
       const taggedSet = new Set(tagged);
@@ -119,23 +146,25 @@ async function evaluateRule(
     }
 
     case "platform": {
-      const { data: channels } = await supabase
+      const { data: channels, error } = await supabase
         .from("channels")
         .select("id")
         .eq("workspace_id", workspaceId)
         .eq("platform", rule.value as Platform);
 
+      must(error);
       if (!channels?.length) {
         return rule.operator === "not_equals" ? new Set(contactIds) : new Set();
       }
 
       const channelIds = channels.map((c) => c.id);
       const linked = await inChunks(contactIds, async (chunk) => {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from("contact_channels")
           .select("contact_id")
           .in("channel_id", channelIds)
           .in("contact_id", chunk);
+        must(error);
         return (data ?? []).map((l) => l.contact_id);
       });
       const linkedSet = new Set(linked);
@@ -148,41 +177,40 @@ async function evaluateRule(
     case "is_subscribed": {
       const wanted = rule.value !== "false";
       const rows = await inChunks(contactIds, async (chunk) => {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from("contacts")
           .select("id")
           .eq("is_subscribed", wanted)
           .in("id", chunk);
+        must(error);
         return (data ?? []).map((c) => c.id);
       });
       return new Set(rows);
     }
 
     case "last_interaction": {
-      const parsed = new Date(rule.value);
-      if (Number.isNaN(parsed.getTime())) return new Set(contactIds);
-      const date = parsed.toISOString();
+      const date = new Date(rule.value).toISOString();
       const rows = await inChunks(contactIds, async (chunk) => {
         let query = supabase.from("contacts").select("id").in("id", chunk);
         query = rule.operator === "before" ? query.lt("last_interaction_at", date) : query.gt("last_interaction_at", date);
-        const { data } = await query;
+        const { data, error } = await query;
+        must(error);
         return (data ?? []).map((c) => c.id);
       });
       return new Set(rows);
     }
 
     case "custom_field": {
-      // rule.value format: "field_slug:actual_value"
-      const [slug, ...rest] = rule.value.split(":");
-      const fieldValue = rest.join(":");
+      const { slug, value: fieldValue } = fieldRule(rule.value);
 
-      const { data: fieldDef } = await supabase
+      const { data: fieldDef, error } = await supabase
         .from("custom_field_definitions")
         .select("id")
         .eq("workspace_id", workspaceId)
         .eq("slug", slug)
         .maybeSingle();
 
+      must(error);
       if (!fieldDef) return new Set();
 
       const rows = await inChunks(contactIds, async (chunk) => {
@@ -209,14 +237,15 @@ async function evaluateRule(
             cfQuery = cfQuery.lt("value", fieldValue);
             break;
         }
-        const { data } = await cfQuery;
+        const { data, error } = await cfQuery;
+        must(error);
         return (data ?? []).map((c) => c.contact_id);
       });
       return new Set(rows);
     }
 
     default:
-      return new Set(contactIds);
+      return new Set();
   }
 }
 

@@ -10,6 +10,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { PlatformIcon } from "@/components/platform-icon";
+import { TagEditor } from "@/components/contacts/tag-editor";
 import { getT, getFormatter } from "@/lib/i18n/server";
 
 export default async function ContactDetailPage({
@@ -124,27 +125,9 @@ export default async function ContactDetailPage({
         </div>
 
         {/* Tags */}
-        {tags.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {tags.map((tag) => (
-              <span
-                key={tag.id}
-                className="inline-flex rounded-full border border-border px-2.5 py-0.5 text-xs font-medium"
-                style={
-                  tag.color
-                    ? {
-                        backgroundColor: `${tag.color}20`,
-                        borderColor: `${tag.color}40`,
-                        color: tag.color,
-                      }
-                    : undefined
-                }
-              >
-                {tag.name}
-              </span>
-            ))}
-          </div>
-        )}
+        <div className="mt-3">
+          <TagEditor contactId={contactId} workspaceId={workspace.id} initialTags={tags} />
+        </div>
       </div>
 
       {/* Content */}

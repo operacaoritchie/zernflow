@@ -142,7 +142,9 @@
       "bulk_disabled": "Envío masivo desactivado",
       "cancelled": "Difusión cancelada",
       "no_api_key": "Falta la clave de Zernio",
-      "contact_deleted": "Contacto eliminado"
+      "contact_deleted": "Contacto eliminado",
+      "duplicate_phone": "Otro contacto tiene el mismo número",
+      "empty_variable": "Faltó un dato para una variable de la plantilla"
     },
     "errors": {
       "no_channel": "Elige el canal de envío.",
@@ -208,7 +210,87 @@
       "skipped": "Omitida"
     },
     "deleteTitle": "Eliminar difusión",
-    "deleteMessage": "\"{name}\" y su historial de destinatarios se eliminarán permanentemente. Esto no se puede deshacer."
+    "deleteMessage": "\"{name}\" y su historial de destinatarios se eliminarán permanentemente. Esto no se puede deshacer.",
+    "wizard": {
+      "steps": "Pasos de la difusión",
+      "step": {
+        "audience": "Público",
+        "message": "Mensaje",
+        "check": "Revisar",
+        "send": "Enviar"
+      },
+      "goChannels": "Ir a Canales",
+      "who": "Quién la recibe",
+      "mode": {
+        "tags": "Por etiqueta",
+        "all": "Todos los contactos",
+        "advanced": "Filtro avanzado"
+      },
+      "noTags": "Aún no tienes etiquetas. Sube una lista en Contactos o usa etiquetas en los flujos.",
+      "include": "Quien tiene alguna de estas etiquetas",
+      "includeHint": "Son las mismas etiquetas de los flujos y las listas. Quien tiene dos la recibe una sola vez.",
+      "exclude": "Menos quien tiene",
+      "pickAudience": "Elige quién la recibirá.",
+      "counting": "Contando...",
+      "countFailed": "No se pudo contar ahora. Verás el total en el paso Revisar.",
+      "inAudience": {
+        "one": "contacto en este público",
+        "other": "contactos en este público"
+      },
+      "template": "Plantilla aprobada",
+      "reload": "Actualizar la lista de plantillas",
+      "loadingTemplates": "Cargando plantillas...",
+      "pickTemplate": "Elige una plantilla...",
+      "templatesFailed": "No se pudieron cargar las plantillas. Intenta actualizar la lista.",
+      "noTemplates": "Ninguna plantilla aprobada en este número.",
+      "templateHint": "Solo aparecen las que Meta ya aprobó.",
+      "manageTemplates": "Ver plantillas",
+      "variables": "Qué va en cada variable",
+      "variableSource": "Campo de la variable {n}",
+      "fixedText": "Texto fijo",
+      "fallbackLabel": "Texto si la variable {n} está vacía",
+      "fixedLabel": "Texto de la variable {n}",
+      "fallback": "Si está vacío, usar...",
+      "fixedPlaceholder": "Mismo texto para todos",
+      "fallbackDefault": "qué tal",
+      "variablesHint": "Quien quede con una variable vacía no la recibe: WhatsApp rechaza el mensaje.",
+      "firstName": "Primer nombre",
+      "fullName": "Nombre completo",
+      "checking": "Revisando el público...",
+      "canReceive": "de {total} pueden recibirla",
+      "checkHint": "Revisado con todas las reglas. No se envió nada.",
+      "leftOut": "Quién queda fuera",
+      "when": "Cuándo enviar",
+      "now": "Ahora",
+      "schedule": "Programar",
+      "whenLabel": "Fecha y hora del envío",
+      "pace": "Son {rate} envíos por minuto: tarda cerca de {duration}.",
+      "hours": "{hours}h {minutes}min",
+      "minutes": "{minutes} min",
+      "tagSent": "Etiquetar a quien la reciba",
+      "tagSentName": "Nombre de la etiqueta de quien la reciba",
+      "tagDefault": "{name} · recibió",
+      "scheduleTo": {
+        "one": "Programar para {count} contacto",
+        "other": "Programar para {count} contactos"
+      },
+      "back": "Volver",
+      "next": "Continuar",
+      "preview": "Cómo lo ve la persona",
+      "previewEmpty": "El mensaje aparece aquí.",
+      "receive": "Pueden recibirla",
+      "noConsent": {
+        "one": "{count} persona sin autorización registrada.",
+        "other": "{count} personas sin autorización registrada."
+      },
+      "noConsentHint": "Meta exige que cada persona haya aceptado recibir tus mensajes en WhatsApp. Sin eso, las denuncias y los bloqueos pueden limitar o dar de baja tu número.",
+      "noConsentAction": "Enviar solo a quien autorizó",
+      "unscheduled": "Cambiaste la difusión, así que la programación se suspendió. Prográmala de nuevo en el paso Enviar.",
+      "audienceChanged": {
+        "one": "El público cambió: ahora {count} persona puede recibirla. Revisa de nuevo.",
+        "other": "El público cambió: ahora {count} personas pueden recibirla. Revisa de nuevo."
+      }
+    }
   },
   "builder": {
     "nodes": "Nodos",
@@ -883,6 +965,13 @@
         "forbidden": "Solo el dueño o un admin puede importar contactos.",
         "failed": "La importación se detuvo en {done} de {total}. Puedes importar la misma lista otra vez: nadie se duplica."
       }
+    },
+    "tagEditor": {
+      "add": "Etiqueta",
+      "name": "Nombre de la etiqueta",
+      "save": "Agregar",
+      "remove": "Quitar la etiqueta {name}",
+      "failed": "No se pudo guardar. Inténtalo de nuevo."
     }
   },
   "errors": {
@@ -1132,7 +1221,9 @@
       "template_not_set": "plantilla no definida",
       "channel_inactive": "canal inactivo",
       "human_takeover": "atención humana",
-      "bulk_disabled": "envío masivo apagado"
+      "bulk_disabled": "envío masivo apagado",
+      "duplicate_phone": "número repetido",
+      "empty_variable": "variable vacía"
     },
     "trend": {
       "hint": "Leads y personas nuevas por día",

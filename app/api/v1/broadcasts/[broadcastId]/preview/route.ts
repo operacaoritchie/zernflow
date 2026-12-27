@@ -34,6 +34,7 @@ export async function GET(
     eligible: audience.eligible.length,
     skipped: audience.skipped.length,
     skippedByReason: audience.skippedByReason,
+    withoutConsent: audience.withoutConsent,
     confirmThreshold: setup.settings.confirmThreshold,
     quietHours: setup.settings.quietHours,
     sample: audience.eligible.slice(0, 10).map((e) => e.name ?? "—"),

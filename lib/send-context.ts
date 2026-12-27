@@ -6,6 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/types/database";
 import { normalizeWhatsAppPhone } from "@/lib/whatsapp-templates";
+import { phoneVariants } from "@/lib/contact-import";
 import type { PolicyInput, SendKind } from "@/lib/send-policy";
 import type { SendingSettings } from "@/lib/workspace-settings";
 import { parseSendingSettings } from "@/lib/workspace-settings";
@@ -105,6 +106,12 @@ export function pickPhone(
   return null;
 }
 
+/** First name, with the title when there is one: "Dra. Fernanda", not "Dra.". */
+function firstNameOf(name: string): string {
+  const [first = "", second] = name.trim().split(/\s+/);
+  return second && /^(dr|dra|prof|profa)\.?$/i.test(first) ? `${first} ${second}` : first;
+}
+
 export async function loadContactFacts(
   supabase: SB,
   workspaceId: string,
@@ -181,9 +188,10 @@ export async function loadContactFacts(
       const conversations = convByContact.get(c.id) ?? [];
       const variables: Record<string, string> = {};
       for (const f of fields) variables[f.slug] = f.value;
-      if (c.display_name) {
+      // People from a list without a name are called by their number: not a name to greet with.
+      if (c.display_name && !/^\+?[\d\s().-]+$/.test(c.display_name)) {
         variables.contact_name = c.display_name;
-        variables.first_name = c.display_name.trim().split(/\s+/)[0] ?? "";
+        variables.first_name = firstNameOf(c.display_name);
       }
       result.set(c.id, {
         contactId: c.id,
@@ -199,10 +207,12 @@ export async function loadContactFacts(
     }
   }
 
-  // Phone opt-outs, in one pass over the distinct phones.
-  const phones = Array.from(new Set(Array.from(result.values()).map((f) => f.phone).filter((p): p is string => !!p)));
+  // Phone opt-outs, in one pass over the distinct phones. The number may have
+  // been recorded with or without the ninth digit.
+  const formsOf = (phone: string) => phoneVariants(phone).filter((v) => !v.startsWith("+"));
+  const forms = Array.from(new Set(Array.from(result.values()).flatMap((f) => (f.phone ? formsOf(f.phone) : []))));
   const optedOut = new Set<string>();
-  for (const list of chunks(phones)) {
+  for (const list of chunks(forms)) {
     const { data, error } = await supabase
       .from("phone_opt_outs")
       .select("phone")
@@ -212,7 +222,7 @@ export async function loadContactFacts(
     for (const row of data ?? []) optedOut.add(row.phone);
   }
   for (const facts of result.values()) {
-    if (facts.phone && optedOut.has(facts.phone)) facts.phoneOptedOut = true;
+    if (facts.phone && formsOf(facts.phone).some((v) => optedOut.has(v))) facts.phoneOptedOut = true;
   }
 
   return result;
@@ -247,9 +257,9 @@ export function policyInputFor(
   };
 }
 
-/** {{contact_name}}, {{first_name}}, {{<field slug>}}; unknown tokens become empty. */
+/** {{contact_name}}, {{first_name}}, {{<field slug>}}; {{field|text}} uses the text when the field is empty. */
 export function fillPlaceholders(text: string, variables: Record<string, string>): string {
-  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key: string) => variables[key] ?? "");
+  return text.replace(/\{\{\s*(\w+)\s*(?:\|([^{}]*))?\}\}/g, (_, key: string, fallback?: string) => variables[key]?.trim() ? variables[key] : (fallback ?? "").trim());
 }
 
 export async function recordAttempt(
