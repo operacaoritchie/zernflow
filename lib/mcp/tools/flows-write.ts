@@ -1,5 +1,6 @@
 import { prepareGraph, validateFlow, type FlowReport } from "@/lib/flow-validate";
-import { arrArg, dbOf, str, uuid, writeTool, type Db } from "./helpers";
+import { FLOW_MOVED_ON, publishFlow } from "@/lib/flow-publish";
+import { actTool, arrArg, dbOf, str, uuid, writeTool, type Db } from "./helpers";
 import { conflictsWithPublished, loadValidateContext } from "./flow-check";
 import type { McpContext } from "../types";
 
@@ -30,7 +31,7 @@ const result = (flow: { id: string; name: string; status: string; updated_at: st
   warnings: c.report.warnings,
   keyword_conflicts: c.conflicts,
   next: c.report.valid
-    ? "Run flow_simulate, then publish from the editor (publishing by MCP arrives in the next phase)."
+    ? "Run flow_simulate, then publish from the editor or with flow_publish (needs the act permission)."
     : "Fix the errors and save again with flow_update.",
 });
 
@@ -39,6 +40,13 @@ async function ownFlow(db: Db, workspaceId: string, id: string) {
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Flow not found in this workspace");
   return data as { id: string; name: string; description: string | null; status: string; nodes: unknown; edges: unknown; viewport: unknown; updated_at: string };
+}
+
+/** The updated_at the caller last saw, so nobody's newer edit is overwritten. */
+function expectedTime(args: Record<string, unknown>): number {
+  const time = new Date(str(args, "expected_updated_at", 64) ?? "").getTime();
+  if (Number.isNaN(time)) throw new Error("expected_updated_at must be the updated_at returned by flow_get");
+  return time;
 }
 
 const nodesProp = {
@@ -107,7 +115,7 @@ export const flowUpdate = writeTool({
   name: "flow_update",
   title: "Edit a draft flow",
   description:
-    "Edits a DRAFT flow. Published flows cannot be edited here (that changes live behavior at once). You must pass expected_updated_at from flow_get: if someone edited the flow in the editor since, the call fails instead of overwriting their work. nodes/edges, when given, replace the whole graph.",
+    "Edits a DRAFT flow. To change a published flow use flow_publish (that changes live behavior at once). You must pass expected_updated_at from flow_get: if someone edited the flow in the editor since, the call fails instead of overwriting their work. nodes/edges, when given, replace the whole graph.",
   properties: {
     flow_id: { type: "string", description: "Draft flow id (uuid)." },
     expected_updated_at: { type: "string", description: "The flow's updated_at as returned by flow_get." },
@@ -120,10 +128,9 @@ export const flowUpdate = writeTool({
   async run(args, ctx) {
     const db = dbOf(ctx);
     const id = uuid(args, "flow_id");
-    const expected = str(args, "expected_updated_at", 64);
-    if (!expected || Number.isNaN(new Date(expected).getTime())) throw new Error("expected_updated_at must be the updated_at returned by flow_get");
+    const expected = expectedTime(args);
     const flow = await ownFlow(db, ctx.workspaceId, id);
-    if (flow.status !== "draft") throw new Error(`This flow is ${flow.status}. Only drafts can be edited by MCP, because editing a published flow changes what people receive right away.`);
+    if (flow.status !== "draft") throw new Error(`This flow is ${flow.status}. Only drafts can be edited with flow_update, because editing a published flow changes what people receive right away. Use flow_publish for that.`);
 
     const nodesIn = arrArg(args, "nodes", 300) ?? (Array.isArray(flow.nodes) ? flow.nodes : []);
     const edgesIn = arrArg(args, "edges", 600) ?? (Array.isArray(flow.edges) ? flow.edges : []);
@@ -138,8 +145,8 @@ export const flowUpdate = writeTool({
       update.edges = c.edges;
     }
 
-    if (new Date(flow.updated_at).getTime() !== new Date(expected).getTime()) {
-      throw new Error("The flow changed since you read it (someone edited it, or it was published). Run flow_get again and redo the edit on top of the current version.");
+    if (new Date(flow.updated_at).getTime() !== expected) {
+      throw new Error(FLOW_MOVED_ON);
     }
     // The stored timestamp is part of the filter, so an edit made between the check above and this write is not overwritten.
     const { data, error } = await db
@@ -153,9 +160,43 @@ export const flowUpdate = writeTool({
     if (error) throw new Error(error.message);
     const rows = (data ?? []) as Array<{ id: string; name: string; status: string; updated_at: string }>;
     if (rows.length === 0) {
-      throw new Error("The flow changed since you read it (someone edited it, or it was published). Run flow_get again and redo the edit on top of the current version.");
+      throw new Error(FLOW_MOVED_ON);
     }
     return result(rows[0], c);
+  },
+});
+
+export const flowPublish = actTool({
+  name: "flow_publish",
+  title: "Publish a flow or a live edit",
+  description:
+    "Puts a flow on air, or changes one that is already on air, IN PLACE: people start receiving the result right away. Only call it when the person asked for this flow to be published or changed live. With nodes and edges, they replace the whole graph (keep the ids of the blocks where people wait, so ongoing conversations continue); without them, the saved graph is published. Refused while the flow has errors. What was live stays in the version history, where it can be restored from the editor.",
+  properties: {
+    flow_id: { type: "string", description: "Flow id (uuid), draft or published." },
+    expected_updated_at: { type: "string", description: "The flow's updated_at as returned by flow_get." },
+    nodes: nodesProp,
+    edges: edgesProp,
+  },
+  required: ["flow_id", "expected_updated_at"],
+  async run(args, ctx) {
+    const db = dbOf(ctx);
+    const id = uuid(args, "flow_id");
+    const expected = expectedTime(args);
+    const { data: flow, error } = await ctx.supabase.from("flows").select("*").eq("id", id).eq("workspace_id", ctx.workspaceId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!flow) throw new Error("Flow not found in this workspace");
+    if (flow.status === "archived") throw new Error("This flow is archived. Restore it in the editor first.");
+    if (new Date(flow.updated_at).getTime() !== expected) throw new Error(FLOW_MOVED_ON);
+
+    const nodes = arrArg(args, "nodes", 300);
+    const edges = arrArg(args, "edges", 600);
+    if (!nodes !== !edges) throw new Error("Give both nodes and edges, or neither");
+    const c = await checkGraph(ctx, nodes ?? (flow.nodes as unknown[]), edges ?? (flow.edges as unknown[]), id);
+    if (!c.report.valid) throw new Error(`The flow was not published because it has errors: ${c.report.errors.slice(0, 5).map((e) => e.message).join("; ")}`);
+
+    const done = await publishFlow(ctx.supabase, flow, { graph: nodes ? { nodes: c.nodes, edges: c.edges } : undefined, userId: ctx.userId });
+    const { next: _next, ...summary } = result(done.flow, c);
+    return { ...summary, version: done.version, previous_version: done.previousVersion, publish_warnings: done.warnings };
   },
 });
 
