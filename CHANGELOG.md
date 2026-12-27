@@ -1,0 +1,32 @@
+# Histórico de mudanças
+
+O que mudou para quem usa e mantém o ZernFlow. O mais novo vem primeiro.
+
+## 27/12/2026
+
+### Novo
+
+- **Publicar pelo MCP:** `flow_publish` altera e publica um fluxo que já está no ar, sem criar outro. Exige a permissão "Agir". O botão Publicar do editor usa o mesmo código. (#37)
+- **Bloco Enviar mensagem com vários conteúdos:** texto, mídia, pausa, pergunta e botões no mesmo bloco, com uma saída por botão e outra para quem não responde. (#35)
+- **Editor na horizontal:** o fluxo corre da esquerda para a direita, com o botão Organizar. (#34)
+
+### Corrigido
+
+- **Telefone certo recusado no Instagram:** a mensagem vazia que o Instagram envia junto com o número não é mais lida como resposta. (#36)
+- **Número de fora com `00`:** `00351…` vale como `+351…`. (#36)
+- **Botão no WhatsApp:** o toque segue a saída do botão. (#36)
+- **Caixa de entrada:** mensagens enviadas não aparecem mais como recebidas. (#36)
+- **Comentário fora da janela de 24 horas:** a primeira mensagem vai como resposta privada do comentário. (#35)
+- **Fluxos que chamam um ao outro:** há um limite de saltos, para não rodarem sem fim. (#33)
+- **Condição, resposta com IA e variações de resposta pública:** passam a fazer o que o editor mostra. (#33)
+- **Canal desligado:** volta ao sincronizar, se a conta estiver saudável. (#33)
+
+### Atenção ao atualizar
+
+- O código dos botões mudou de `zf:` para `znf:`. (#36)
+- Ao publicar um fluxo que já está no ar, uma regra desligada na aba Crescimento continua desligada. (#37)
+
+### Problemas conhecidos
+
+- Os modelos prontos de fluxo guardam o texto em `data.text`, que o motor não lê: confira os textos antes de publicar.
+- O botão Testar e `flow_simulate` não reconhecem gatilhos de comentário.
