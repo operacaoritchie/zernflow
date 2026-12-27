@@ -21,7 +21,7 @@ function fakeDb(tables: Record<string, Row[]>, failOn?: string) {
       if (failOn === table) return { data: null, error: { message: "boom" }, count: null };
       if (act === "insert" || act === "upsert") {
         const list = (Array.isArray(value) ? value : [value]).map((v) => ({ ...(table === "contact_tags" ? {} : { id: `new-${rows.length + 1}` }), ...v }));
-        for (const v of list) if (!(act === "upsert" && table === "contact_tags" && rows.some((r) => r.contact_id === v.contact_id && r.tag_id === (v as Row).tag_id))) rows.push(v);
+        for (const v of list) if (!(act === "upsert" && table === "contact_tags" && rows.some((r) => r.contact_id === (v as Row).contact_id && r.tag_id === (v as Row).tag_id))) rows.push(v);
         return { data: one ? list[0] : list, error: null };
       }
       let hit = rows.filter((r) => filters.every((f) => f(r)));

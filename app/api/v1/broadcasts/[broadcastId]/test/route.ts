@@ -58,8 +58,8 @@ export async function POST(
     return NextResponse.json({ error: "not_eligible", reason: decision.reason, contact: facts.displayName }, { status: 400 });
   }
 
-  const params = kind === "template" ? templateParamsFor(template!, facts.variables) : [];
-  if (!params) {
+  const templateParams = kind === "template" ? templateParamsFor(template!, facts.variables) : [];
+  if (!templateParams) {
     return NextResponse.json({ error: "not_eligible", reason: "empty_variable", contact: facts.displayName }, { status: 400 });
   }
 
@@ -71,7 +71,7 @@ export async function POST(
         phone: facts.phone!,
         templateName: template!.templateName,
         templateLanguage: template!.templateLanguage,
-        templateParams: params,
+        templateParams,
         idempotencyKey: randomUUID(),
       }));
     } else {
