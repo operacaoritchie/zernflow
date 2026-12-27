@@ -168,6 +168,7 @@ export async function loadDashboard(
     failedNow, failedPrev, invalidRes, failuresRes, broadcastsRes, channelsRes,
   ] = await Promise.all([
     db.from("contacts").select("id, display_name, created_at, last_interaction_at, opt_out_at")
+      .is("imported_at", null) // people from an uploaded list did not arrive
       .eq("workspace_id", workspaceId).gte("created_at", contactsFrom).order("created_at", { ascending: false }).limit(5000),
     db.from("custom_field_definitions").select("id, slug, name, type").eq("workspace_id", workspaceId),
     flowIds.length
@@ -217,12 +218,13 @@ export async function loadDashboard(
   const waitingKnown = waitingRows.filter((r) => flowById.has(r.flow_id));
   const waitingContactIds = Array.from(new Set(waitingKnown.map((r) => r.contact_id))).slice(0, 200);
 
+  // source null = the person gave it; phones from an uploaded list are not captured leads
   const [leadValuesRes, stageValuesRes, skipRes, waitingConvsRes] = await Promise.all([
     phoneIds.length
-      ? db.from("contact_custom_fields").select("contact_id, updated_at").in("field_id", phoneIds).neq("value", "").limit(10000)
+      ? db.from("contact_custom_fields").select("contact_id, updated_at").in("field_id", phoneIds).is("source", null).neq("value", "").limit(10000)
       : Promise.resolve({ data: [], error: null }),
     stageFieldIds.length
-      ? db.from("contact_custom_fields").select("contact_id, field_id, updated_at").in("field_id", stageFieldIds).neq("value", "").limit(10000)
+      ? db.from("contact_custom_fields").select("contact_id, field_id, updated_at").in("field_id", stageFieldIds).is("source", null).neq("value", "").limit(10000)
       : Promise.resolve({ data: [], error: null }),
     broadcastIds.length
       ? db.from("broadcast_recipients").select("skip_reason").in("broadcast_id", broadcastIds).not("skip_reason", "is", null).limit(5000)

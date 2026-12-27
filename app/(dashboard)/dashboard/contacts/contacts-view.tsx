@@ -15,12 +15,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Upload,
   Loader2,
   Phone,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ExportDialog } from "@/components/contacts/export-dialog";
+import { ImportDialog, type ImportField } from "@/components/contacts/import-dialog";
 import {
   SegmentBuilder,
   createEmptyFilter,
@@ -59,6 +61,7 @@ export function ContactsView({
   tags,
   workspaceId,
   canExport = false,
+  importFields = [],
   page,
   pageSize,
   filteredCount,
@@ -71,7 +74,10 @@ export function ContactsView({
   contacts: ContactWithTags[];
   tags: Tag[];
   workspaceId: string;
+  /** Owners and admins: may export and import contacts. */
   canExport?: boolean;
+  /** Custom fields a list column can be saved to. */
+  importFields?: ImportField[];
   page: number;
   pageSize: number;
   filteredCount: number;
@@ -92,6 +98,7 @@ export function ContactsView({
   const tc = useT("common");
   const format = useFormatter();
   const [exportOpen, setExportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [showSegmentBuilder, setShowSegmentBuilder] = useState(false);
   const [segmentFilter, setSegmentFilter] = useState<SegmentFilter>(
     createEmptyFilter()
@@ -135,6 +142,18 @@ export function ContactsView({
         tagName={tags.find((tg) => tg.id === selectedTagId)?.name ?? null}
         search={search}
       />
+      {importOpen && (
+        <ImportDialog
+          fields={importFields}
+          tagNames={tags.map((tg) => tg.name)}
+          onClose={() => setImportOpen(false)}
+          onDone={(tag) => {
+            setImportOpen(false);
+            if (tag) router.push(`${pathname}?tag=${tag}`);
+            router.refresh();
+          }}
+        />
+      )}
       {/* Header */}
       <div className="border-b border-border px-4 py-4 sm:px-8 sm:py-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -145,13 +164,22 @@ export function ContactsView({
             </p>
           </div>
           {canExport && (
-            <button
-              onClick={() => setExportOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
-            >
-              <Download className="h-4 w-4" />
-              {t("exportButton")}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setExportOpen(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-input px-3 py-2 text-sm font-semibold hover:bg-accent"
+              >
+                <Download className="h-4 w-4" />
+                {t("exportButton")}
+              </button>
+              <button
+                onClick={() => setImportOpen(true)}
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
+              >
+                <Upload className="h-4 w-4" />
+                {t("importButton")}
+              </button>
+            </div>
           )}
         </div>
 

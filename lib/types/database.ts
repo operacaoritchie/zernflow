@@ -212,6 +212,53 @@ export interface Database {
           },
         ];
       };
+      contact_imports: {
+        Row: {
+          id: string;
+          workspace_id: string;
+          user_id: string | null;
+          tag_id: string | null;
+          tag_name: string;
+          file_name: string | null;
+          consent_text: string;
+          total_rows: number;
+          created_count: number;
+          updated_count: number;
+          opted_out_count: number;
+          rejected_count: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          workspace_id: string;
+          user_id?: string | null;
+          tag_id?: string | null;
+          tag_name: string;
+          file_name?: string | null;
+          consent_text: string;
+          total_rows?: number;
+          created_count?: number;
+          updated_count?: number;
+          opted_out_count?: number;
+          rejected_count?: number;
+          created_at?: string;
+        };
+        Update: {
+          created_count?: number;
+          updated_count?: number;
+          opted_out_count?: number;
+          rejected_count?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "contact_imports_workspace_id_fkey";
+            columns: ["workspace_id"];
+            isOneToOne: false;
+            referencedRelation: "workspaces";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       export_logs: {
         Row: {
           id: string;
@@ -316,6 +363,7 @@ export interface Database {
           opt_in_text: string | null;
           opt_out_at: string | null;
           opt_out_reason: string | null;
+          imported_at: string | null;
         };
         Insert: {
           id?: string;
@@ -333,6 +381,7 @@ export interface Database {
           opt_in_text?: string | null;
           opt_out_at?: string | null;
           opt_out_reason?: string | null;
+          imported_at?: string | null;
         };
         Update: {
           display_name?: string | null;
@@ -347,6 +396,7 @@ export interface Database {
           opt_in_text?: string | null;
           opt_out_at?: string | null;
           opt_out_reason?: string | null;
+          imported_at?: string | null;
         };
         Relationships: [
           {
@@ -494,16 +544,20 @@ export interface Database {
           field_id: string;
           value: string;
           updated_at: string;
+          /** "import" when it came from an uploaded list; null when the person gave it. */
+          source: string | null;
         };
         Insert: {
           contact_id: string;
           field_id: string;
           value: string;
           updated_at?: string;
+          source?: string | null;
         };
         Update: {
           value?: string;
           updated_at?: string;
+          source?: string | null;
         };
         Relationships: [
           {
@@ -1582,6 +1636,13 @@ export interface Database {
       [_ in never]: never;
     };
     Functions: {
+      match_contacts_by_phone: {
+        Args: {
+          p_workspace: string;
+          p_values: string[];
+        };
+        Returns: { contact_id: string; value: string; created_at: string }[];
+      };
       refresh_broadcast_counts: {
         Args: {
           b_id: string;

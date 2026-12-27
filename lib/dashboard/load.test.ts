@@ -15,6 +15,7 @@ function fakeDb(tables: Record<string, Row[]>): SupabaseClient {
         select(_cols: string, opts?: { head?: boolean }) { if (opts?.head) head = true; return q; },
         eq(c: string, v: unknown) { filters.push((r) => r[c] === v); return q; },
         neq(c: string, v: unknown) { filters.push((r) => r[c] !== v); return q; },
+        is(c: string, v: null) { filters.push((r) => (r[c] ?? null) === v); return q; },
         in(c: string, vs: unknown[]) { filters.push((r) => vs.includes(r[c])); return q; },
         gte(c: string, v: string) { filters.push((r) => typeof r[c] === "string" && (r[c] as string) >= v); return q; },
         lt(c: string, v: string) { filters.push((r) => typeof r[c] === "string" && (r[c] as string) < v); return q; },
@@ -154,6 +155,20 @@ describe("loadDashboard", () => {
     // today: Ana (entered and left name + phone) and Bia (came back; her name is from yesterday)
     expect(d.results.conversion).toEqual({ rate: 50, previousRate: null, leads: 1, entrants: 2 });
     expect(d.funnels[0].stages.map((s) => [s.label, s.reached])).toEqual([["Entraram", 2], ["Nome (vaga)", 1], ["Telefone (vaga)", 1]]);
+  });
+
+  it("does not count an uploaded list as people who arrived nor as captured leads", async () => {
+    const t = tables();
+    const before = await loadDashboard(fakeDb(t), W, "7d", "Entraram", NOW);
+    const phone = (t.custom_field_definitions.find((d) => d.type === "phone") as Row).id;
+    t.contacts.push({ id: "up1", workspace_id: W, display_name: "Da lista", created_at: "2026-11-28T11:00:00Z", last_interaction_at: null, opt_out_at: null, imported_at: "2026-11-28T11:00:00Z" });
+    t.contact_custom_fields.push({ contact_id: "up1", field_id: phone, value: "5585999990000", updated_at: "2026-11-28T11:00:00Z", source: "import" });
+    // already in a flow today: the uploaded phone is not a conversion either
+    t.contact_custom_fields.push({ contact_id: "c4", field_id: phone, value: "5585999990001", updated_at: "2026-11-28T14:00:00Z", source: "import" });
+    const after = await loadDashboard(fakeDb(t), W, "7d", "Entraram", NOW);
+    expect(after.results).toEqual(before.results);
+    expect(after.latestLeads).toEqual(before.latestLeads);
+    expect(after.funnels).toEqual(before.funnels);
   });
 
   it("reports a failed query instead of throwing", async () => {
