@@ -40,6 +40,10 @@ Translations live in `lib/i18n/messages/<locale>.json`. To add a language, add i
 
 Server components use `const t = await getT("namespace")`; client components use `const t = useT("namespace")`. Dates and numbers go through `getFormatter()` / `useFormatter()` so they follow the selected language.
 
+## Workspace Icon
+
+Owners and admins pick an emoji or a picture in **Settings → General**. It replaces the default picture next to the workspace name and on the sign-in pages. Nobody is signed in there, so those pages show the icon of the first workspace created. Pictures are shrunk in the browser and stored in `workspaces.settings.icon`; see `lib/workspace-icon.ts`.
+
 ## Quick Start
 
 ### Prerequisites

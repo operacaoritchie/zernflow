@@ -23,6 +23,8 @@ import { createClient } from "@/lib/supabase/client";
 import { useT } from "@/lib/i18n/provider";
 import { rich } from "@/lib/i18n/rich";
 import { LocaleSelect } from "@/components/locale-switcher";
+import { WorkspaceIconSettings } from "@/components/settings/workspace-icon-settings";
+import type { WorkspaceIcon } from "@/lib/workspace-icon";
 import { SendingSettingsSection } from "@/components/settings/sending-settings";
 import { McpKeysSection } from "@/components/settings/mcp-keys";
 import type { LoginUsageView } from "@/components/settings/mcp-login";
@@ -32,6 +34,7 @@ import type { SendingSettings } from "@/lib/workspace-settings";
 interface WorkspaceSettings {
   id: string;
   name: string;
+  icon: WorkspaceIcon | null;
   hasApiKey: boolean;
   hasAiKey: boolean;
   globalKeywords: string[];
@@ -207,6 +210,7 @@ export function SettingsView({
                 className="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
+            <WorkspaceIconSettings workspaceId={workspace.id} initial={workspace.icon} canEdit={canManageKeys} />
             <div className="mt-4">
               <label htmlFor="interface-language" className="text-xs font-medium text-muted-foreground">
                 {t("language")}

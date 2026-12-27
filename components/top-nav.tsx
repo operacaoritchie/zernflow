@@ -24,10 +24,13 @@ import { cn } from "@/lib/utils";
 import { WorkspaceSwitcher } from "@/components/workspace-switcher";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { useT } from "@/lib/i18n/provider";
+import type { WorkspaceIcon as Icon } from "@/lib/workspace-icon";
+
 /** Only what the menu shows. Never the full row: it carries API keys. */
 interface Workspace {
   id: string;
   name: string;
+  icon: Icon | null;
 }
 
 interface WorkspaceItem {
@@ -35,6 +38,7 @@ interface WorkspaceItem {
   name: string;
   slug: string;
   role: string;
+  icon: Icon | null;
 }
 
 const navigation = [

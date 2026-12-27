@@ -848,7 +848,8 @@
     "noWorkspaceAccess": "Sem acesso a este workspace",
     "noPermission": "Só o dono ou um admin pode fazer isso.",
     "invalidQuietHours": "Horário de envio ou fuso inválido.",
-    "sequenceInvalid": "A sequência ainda não pode ser ativada:"
+    "sequenceInvalid": "A sequência ainda não pode ser ativada:",
+    "invalidIcon": "Escolha um emoji ou uma imagem PNG, JPG ou WebP."
   },
   "flows": {
     "title": "Flows",
@@ -1307,6 +1308,15 @@
     "subtitle": "Gerencie as configurações do seu workspace",
     "general": "Geral",
     "workspaceName": "Nome do workspace",
+    "icon": {
+      "label": "Imagem ou emoji",
+      "hint": "Aparece ao lado do nome do workspace e na tela de login. A imagem é cortada em quadrado.",
+      "upload": "Enviar imagem",
+      "reset": "Voltar ao padrão",
+      "other": "Outro emoji",
+      "saved": "Salvo.",
+      "unreadable": "Não foi possível abrir essa imagem. Tente um arquivo PNG ou JPG."
+    },
     "language": "Idioma da interface",
     "languageHint": "Fica salvo na sua conta e vale em todos os aparelhos em que você entrar.",
     "connectionFailed": "Falha na conexão ({status})",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Image from "next/image";
+import { SignInIcon } from "@/components/sign-in-icon";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -62,7 +62,7 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
-          <Image src="/logo.png" alt="ZernFlow" width={48} height={48} className="mx-auto mb-3" />
+          <SignInIcon />
           <h1 className="text-2xl font-bold">{t("welcomeBack")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {t("signInSubtitle")}

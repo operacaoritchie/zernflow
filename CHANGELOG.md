@@ -6,6 +6,8 @@ O que mudou para quem usa e mantém o ZernFlow. O mais novo vem primeiro.
 
 ### Novo
 
+- **Imagem ou emoji do workspace:** escolhido em Configurações → Geral, aparece ao lado do nome do workspace e na tela de login. (#39)
+- **Entrada direta no login:** o endereço principal abre a tela de login, no lugar da página de apresentação. Quem já entrou vai para o painel. (#39)
 - **Publicar pelo MCP:** `flow_publish` altera e publica um fluxo que já está no ar, sem criar outro. Exige a permissão "Agir". O botão Publicar do editor usa o mesmo código. (#37)
 - **Bloco Enviar mensagem com vários conteúdos:** texto, mídia, pausa, pergunta e botões no mesmo bloco, com uma saída por botão e outra para quem não responde. (#35)
 - **Editor na horizontal:** o fluxo corre da esquerda para a direita, com o botão Organizar. (#34)
