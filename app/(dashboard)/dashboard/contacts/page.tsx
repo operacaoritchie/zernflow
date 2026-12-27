@@ -37,7 +37,7 @@ export default async function ContactsPage({
       .eq("type", "phone");
     const phoneIds = (defs ?? []).map((d) => d.id);
     const { data: values } = phoneIds.length
-      ? await supabase.from("contact_custom_fields").select("contact_id, updated_at").in("field_id", phoneIds).neq("value", "").limit(10000)
+      ? await supabase.from("contact_custom_fields").select("contact_id, updated_at").in("field_id", phoneIds).is("source", null).neq("value", "").limit(10000)
       : { data: [] as Array<{ contact_id: string; updated_at: string }> };
     const found = leadIdsIn(leadTimes(values ?? []), leadFilter, new Date(), LEAD_CAP);
     leadIds = found.ids;
@@ -64,13 +64,14 @@ export default async function ContactsPage({
     return query;
   };
 
-  const [contactsRes, tagsRes, totalRes] = await Promise.all([
+  const [contactsRes, tagsRes, totalRes, fieldsRes] = await Promise.all([
     buildQuery(requestedPage),
     supabase.from("tags").select("*").eq("workspace_id", workspace.id).order("name"),
     supabase
       .from("contacts")
       .select("id", { count: "exact", head: true })
       .eq("workspace_id", workspace.id),
+    supabase.from("custom_field_definitions").select("slug, name, type").eq("workspace_id", workspace.id).order("name"),
   ]);
 
   let res = contactsRes;
@@ -89,6 +90,7 @@ export default async function ContactsPage({
       tags={tagsRes.data ?? []}
       workspaceId={workspace.id}
       canExport={role === "owner" || role === "admin"}
+      importFields={fieldsRes.data ?? []}
       page={page}
       pageSize={PAGE_SIZE}
       filteredCount={filteredCount}

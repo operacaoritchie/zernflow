@@ -1076,6 +1076,7 @@ async function executeSetField(
       contact_id: context.contactId,
       field_id: fieldDef.id,
       value: checked.value,
+      source: null, // given by the person, even when an uploaded list had filled it before
     },
     { onConflict: "contact_id,field_id" }
   );

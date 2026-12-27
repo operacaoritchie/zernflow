@@ -823,6 +823,66 @@
       "d30": "Leads of the last 30 days",
       "clear": "Remove the lead filter",
       "truncated": "Showing the most recent; {count} older ones were left out."
+    },
+    "importButton": "Import list",
+    "importList": {
+      "title": "Import list",
+      "subtitle": "Upload a spreadsheet or paste the numbers. Nothing is sent to anyone.",
+      "close": "Close",
+      "file": "Choose CSV file",
+      "fileHint": "In Excel: Save as → CSV. Up to {max} rows.",
+      "paste": "or paste here",
+      "pastePlaceholder": "Ana;85999998888\nBeto;85988887777",
+      "read": "Continue",
+      "columns": "What each column is",
+      "column": "Column {n}",
+      "ignore": "Do not import",
+      "asPhone": "Phone",
+      "asName": "Name",
+      "asEmail": "Email",
+      "asField": "Field: {name}",
+      "needPhone": "Choose which column is the phone.",
+      "example": "Example",
+      "summary": {
+        "one": "{count} contact ready to import",
+        "other": "{count} contacts ready to import"
+      },
+      "rejected": {
+        "one": "{count} row left out",
+        "other": "{count} rows left out"
+      },
+      "downloadRejected": "Download refused rows",
+      "reasons": {
+        "empty": "no phone",
+        "invalid": "invalid phone",
+        "scientific": "number cut by Excel (format the column as text)",
+        "repeated": "repeated in the list"
+      },
+      "tag": "Tag for this list",
+      "tagHint": "You use it to choose who receives the broadcast.",
+      "tagPlaceholder": "e.g. course-list-jan",
+      "consent": "I have these people's permission to message them on WhatsApp.",
+      "consentHint": "This statement is recorded with your user, the date and the file.",
+      "back": "Back",
+      "submit": {
+        "one": "Import {count} contact",
+        "other": "Import {count} contacts"
+      },
+      "working": "Importing {done} of {total}. Do not close this window.",
+      "doneTitle": "List imported",
+      "created": "New",
+      "updated": "Already there",
+      "optedOut": "Asked to stop",
+      "left": "Left out",
+      "optedOutHint": "People who asked to stop are saved but do not receive broadcasts.",
+      "seeContacts": "See the list's contacts",
+      "errors": {
+        "tooBig": "The file is too big. Split it into parts of up to {max} rows.",
+        "noRows": "No rows found in this file.",
+        "xlsx": "This is an Excel file. Save it as CSV and try again.",
+        "forbidden": "Only the owner or an admin can import contacts.",
+        "failed": "The import stopped at {done} of {total}. You can import the same list again: nobody is duplicated."
+      }
     }
   },
   "errors": {

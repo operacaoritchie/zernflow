@@ -823,6 +823,66 @@
       "d30": "Leads de los últimos 30 días",
       "clear": "Quitar el filtro de leads",
       "truncated": "Mostrando los más recientes; {count} más antiguos quedaron fuera."
+    },
+    "importButton": "Importar lista",
+    "importList": {
+      "title": "Importar lista",
+      "subtitle": "Sube una planilla o pega los números. No se envía nada a nadie.",
+      "close": "Cerrar",
+      "file": "Elegir archivo CSV",
+      "fileHint": "En Excel: Guardar como → CSV. Hasta {max} filas.",
+      "paste": "o pega aquí",
+      "pastePlaceholder": "Ana;85999998888\nBeto;85988887777",
+      "read": "Continuar",
+      "columns": "Qué es cada columna",
+      "column": "Columna {n}",
+      "ignore": "No importar",
+      "asPhone": "Teléfono",
+      "asName": "Nombre",
+      "asEmail": "Correo",
+      "asField": "Campo: {name}",
+      "needPhone": "Elige qué columna es el teléfono.",
+      "example": "Ejemplo",
+      "summary": {
+        "one": "{count} contacto listo para importar",
+        "other": "{count} contactos listos para importar"
+      },
+      "rejected": {
+        "one": "{count} fila queda fuera",
+        "other": "{count} filas quedan fuera"
+      },
+      "downloadRejected": "Descargar filas rechazadas",
+      "reasons": {
+        "empty": "sin teléfono",
+        "invalid": "teléfono inválido",
+        "scientific": "número cortado por Excel (da formato de texto a la columna)",
+        "repeated": "repetido en la lista"
+      },
+      "tag": "Etiqueta de esta lista",
+      "tagHint": "Con ella eliges quién recibe la difusión.",
+      "tagPlaceholder": "ej.: lista-curso-ene",
+      "consent": "Tengo autorización de estas personas para hablarles por WhatsApp.",
+      "consentHint": "La declaración queda registrada con tu usuario, la fecha y el archivo.",
+      "back": "Volver",
+      "submit": {
+        "one": "Importar {count} contacto",
+        "other": "Importar {count} contactos"
+      },
+      "working": "Importando {done} de {total}. No cierres esta ventana.",
+      "doneTitle": "Lista importada",
+      "created": "Nuevos",
+      "updated": "Ya existían",
+      "optedOut": "Pidieron salir",
+      "left": "Quedaron fuera",
+      "optedOutHint": "Quien pidió salir queda en la base, pero no recibe difusiones.",
+      "seeContacts": "Ver los contactos de la lista",
+      "errors": {
+        "tooBig": "El archivo es demasiado grande. Divídelo en partes de hasta {max} filas.",
+        "noRows": "No encontré ninguna fila en este archivo.",
+        "xlsx": "Este archivo es de Excel. Guárdalo como CSV e inténtalo de nuevo.",
+        "forbidden": "Solo el dueño o un admin puede importar contactos.",
+        "failed": "La importación se detuvo en {done} de {total}. Puedes importar la misma lista otra vez: nadie se duplica."
+      }
     }
   },
   "errors": {
