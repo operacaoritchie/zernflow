@@ -4,9 +4,12 @@
  * the height of their header, so blocks on one line are aligned by the top.
  */
 
+import { optionsOf, questionOf, type MessageBlock } from "./flow-engine/message-block";
+
 interface LayoutNode {
   id: string;
   type?: string;
+  data?: unknown;
   position: { x: number; y: number };
   measured?: { height?: number };
 }
@@ -17,22 +20,46 @@ interface LayoutEdge {
   sourceHandle?: string | null;
 }
 
-const COLUMN = 320; // block width (224) plus room for the connection
+const COLUMN = 340; // widest block (256) plus room for the connection
 const MIN_HEIGHT = 130;
+/** Lines of each text a message block shows; the rest is cut. */
+export const PREVIEW_LINES = 12;
 const GAP = 40;
 
-/** The plain output and "yes" lead; an exception (invalid, no reply) or "no" comes after. */
-function outputRank(handle: string | null | undefined): number {
+/**
+ * The plain output and "yes" lead; an exception (invalid, no reply) or "no"
+ * comes after. A message block lists its buttons first and the next step last,
+ * in the order they are drawn, so connections do not cross.
+ */
+function outputRank(handle: string | null | undefined, type: string | undefined): number {
+  if (type === "sendMessage") return !handle ? 2 : handle === "timeout" ? 1 : 0;
   if (!handle || handle === "yes" || handle === "true") return 0;
   const split = /^split-(\d+)$/.exec(handle);
   return split ? Number(split[1]) : 1;
+}
+
+/** Rough height of a message block, for flows opened before it was ever drawn. */
+function messageHeight(block: MessageBlock | undefined): number {
+  const items = block?.messages ?? [];
+  const lines = (text = "") => text.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 34)), 0);
+  const content = items.reduce(
+    (sum, item) => sum + 28 + Math.min(lines(item.text), PREVIEW_LINES) * 16 + (item.mediaUrl || item.imageUrl ? 24 : 0),
+    0
+  );
+  return 70 + content + optionsOf(block ?? {}).length * 30 + (questionOf(block ?? {}) ? 60 : 0);
 }
 
 export function arrangeLeftToRight<N extends LayoutNode>(nodes: N[], edges: LayoutEdge[]): N[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const out = new Map<string, LayoutEdge[]>(nodes.map((n) => [n.id, []]));
   for (const e of edges) if (byId.has(e.source) && byId.has(e.target)) out.get(e.source)!.push(e);
-  for (const list of out.values()) list.sort((a, b) => outputRank(a.sourceHandle) - outputRank(b.sourceHandle));
+  for (const [id, list] of out) {
+    const type = byId.get(id)!.type;
+    // Buttons in the order the block shows them, whatever order they were connected in.
+    const shown = type === "sendMessage" ? optionsOf(byId.get(id)!.data as MessageBlock).map((o) => o.handle) : [];
+    const rank = (e: LayoutEdge) => outputRank(e.sourceHandle, type) * 1000 + shown.indexOf(e.sourceHandle ?? "");
+    list.sort((a, b) => rank(a) - rank(b));
+  }
 
   // Depth-first from the triggers: gives an order in which every step comes after
   // the ones that lead to it, and finds the edges that go back (loops).
@@ -59,7 +86,11 @@ export function arrangeLeftToRight<N extends LayoutNode>(nodes: N[], edges: Layo
     for (const e of out.get(id)!)
       if (!back.has(e)) column.set(e.target, Math.max(column.get(e.target)!, column.get(id)! + 1));
 
-  const height = (id: string) => Math.max(byId.get(id)!.measured?.height ?? 0, MIN_HEIGHT);
+  const height = (id: string) => {
+    const node = byId.get(id)!;
+    const estimate = node.type === "sendMessage" ? messageHeight(node.data as MessageBlock) : 0;
+    return Math.max(node.measured?.height ?? 0, estimate, MIN_HEIGHT);
+  };
   const position = new Map<string, { x: number; y: number }>();
   const columns = Math.max(-1, ...column.values()) + 1;
   let bottom = 0;

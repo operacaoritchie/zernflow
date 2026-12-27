@@ -61,6 +61,16 @@ describe("arrangeLeftToRight", () => {
     expect(at.get("y")!.y).toBeLessThan(at.get("n")!.y);
   });
 
+  it("stacks what each button leads to in the order of the buttons, with the next step last", () => {
+    const menu = node("m", 0, 0, "sendMessage", { messages: [{ text: "?", buttons: [{ id: "1", title: "A" }, { id: "2", title: "B" }] }] });
+    const at = placed(
+      [node("t", 0, 0, "trigger"), menu, node("next", 0, 0), node("b", 0, 0), node("a", 0, 0)],
+      [edge("t", "m"), edge("m", "next"), edge("m", "b", "opt-2"), edge("m", "a", "opt-1")],
+    );
+    expect(at.get("a")!.y).toBeLessThan(at.get("b")!.y);
+    expect(at.get("b")!.y).toBeLessThan(at.get("next")!.y);
+  });
+
   it("changes positions only", () => {
     const strip = (list: typeof nodes) => list.map((n) => ({ ...n, position: null }));
     expect(strip(arrangeLeftToRight(nodes, edges))).toEqual(strip(nodes));

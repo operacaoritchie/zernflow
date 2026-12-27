@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import type { Edge, Node } from "@xyflow/react";
 
 import { TriggerPanel } from "./TriggerPanel";
+import { questionOf, type MessageBlock } from "@/lib/flow-engine/message-block";
 import { SendMessagePanel } from "./SendMessagePanel";
 import { ConditionPanel } from "./ConditionPanel";
 import { DelayPanel } from "./DelayPanel";
@@ -46,7 +47,7 @@ function getFlowVariables({
   nodes: Node[];
   edges: Edge[];
 }): string[] {
-  const variables = ["message"];
+  const variables = ["first_name", "name", "message"];
 
   const triggerNode = nodes.find((n) => n.type === "trigger");
   const triggerType = (triggerNode?.data as Record<string, unknown> | undefined)
@@ -60,6 +61,18 @@ function getFlowVariables({
 
   if (nodes.some((n) => n.type === "aiResponse" && upstreamIds.has(n.id))) {
     variables.push("ai_response");
+  }
+
+  // Fields saved before this step can be used by their name.
+  for (const n of nodes) {
+    if (!upstreamIds.has(n.id)) continue;
+    const slug =
+      n.type === "sendMessage"
+        ? questionOf(n.data as MessageBlock)?.fieldSlug
+        : n.type === "action" && n.data.actionType === "setCustomField"
+          ? (n.data.fieldSlug as string | undefined)
+          : undefined;
+    if (slug && !variables.includes(slug)) variables.push(slug);
   }
 
   for (const n of nodes) {

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb } from "@/test/fake-db";
 import { validateFlow } from "@/lib/flow-validate";
-import { executeFlow, resumeSession } from "./engine";
+import { executeFlow, expectsMessage, resumeSession } from "./engine";
+import { optionPayload } from "./message-block";
 import { simulateFlow } from "./simulator";
 
 type Row = Record<string, unknown>;
@@ -9,7 +10,7 @@ type Row = Record<string, unknown>;
 const { generateText, zernio } = vi.hoisted(() => ({
   generateText: vi.fn(),
   zernio: {
-    messages: { sendInboxMessage: vi.fn(), getInboxConversationMessages: vi.fn() },
+    messages: { sendInboxMessage: vi.fn(), getInboxConversationMessages: vi.fn(), sendTypingIndicator: vi.fn() },
     comments: { sendPrivateReplyToComment: vi.fn() },
   },
 }));
@@ -35,6 +36,10 @@ function world(flows: Row[], contact: Row = {}) {
     conversation_notes: [],
     contacts: [{ id: "c", is_subscribed: true, contact_tags: [], contact_custom_fields: [], ...contact }],
     bot_fields: [],
+    custom_field_definitions: [{ id: "cf", workspace_id: "w", slug: "fone", type: "phone" }],
+    contact_custom_fields: [],
+    tags: [],
+    contact_tags: [],
     analytics_events: [],
     scheduled_jobs: [],
     messages: [],
@@ -46,6 +51,9 @@ function world(flows: Row[], contact: Row = {}) {
   });
   return {
     tables,
+    db: db as never,
+    tap: (nodeId: string, handle: string, text: string) =>
+      executeFlow(db as never, context({ incomingMessage: { text } }) as never, { nodeId, handle }),
     run: (over: Row = {}) => executeFlow(db as never, context(over) as never),
     reply: (session: Row, text: string) =>
       resumeSession(db as never, session as never, context({ flowId: session.flow_id, incomingMessage: { text } }) as never),
@@ -280,5 +288,198 @@ describe("private reply", () => {
   it("warns whoever builds the flow", () => {
     const trigger = { ...start, data: { triggerType: "comment_keyword", keywords: [{ value: "oi" }] } };
     expect(validateFlow([trigger, node], [edge("t", "p")]).warnings.map((x) => x.code)).toContain("private_reply_image");
+  });
+});
+
+describe("message block with several contents", () => {
+  const block = (messages: Row[], id = "b") => ({ id, type: "sendMessage", data: { messages }, position: { x: 0, y: 0 } });
+  const waits: number[] = [];
+  let timer: { mockRestore: () => void };
+  beforeEach(() => {
+    waits.length = 0;
+    timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms: number) => {
+      waits.push(ms);
+      fn();
+      return 0;
+    }) as never);
+    return () => timer.mockRestore();
+  });
+  const waiting = (w: ReturnType<typeof world>) => w.tables.flow_sessions.filter((s) => s.waiting_for_input);
+
+  it("sends each content in order, typing during the wait between them", async () => {
+    await world([{
+      id: "f1", nodes: [start, block([{ text: "um" }, { kind: "delay", seconds: 4 }, { text: "" }, { text: "dois" }]), say("n", "depois")],
+      edges: [edge("t", "b"), edge("b", "n")],
+    }]).run();
+    expect(sentTexts()).toEqual(["um", "dois", "depois"]);
+    expect(waits).toContain(4000);
+    expect(zernio.messages.sendTypingIndicator).toHaveBeenCalledWith({ path: { conversationId: "lcv" }, body: { accountId: "acc" } });
+  });
+
+  it("never waits longer than the longest pause allowed inside a block", async () => {
+    await world([{ id: "f1", nodes: [start, block([{ text: "um" }, { kind: "delay", seconds: 9999 }, { text: "dois" }])], edges: [edge("t", "b")] }]).run();
+    expect(Math.max(...waits)).toBeLessThanOrEqual(15000);
+  });
+
+  it("greets by first name, but not by a user name", async () => {
+    const flow = { id: "f1", nodes: [start, block([{ text: "Olá {{first_name}}!" }])], edges: [edge("t", "b")] };
+    await world([flow], { display_name: "Ana Paula Souza" }).run();
+    await world([flow], { display_name: "rosana.amaral1" }).run();
+    expect(sentTexts()).toEqual(["Olá Ana!", "Olá !"]);
+  });
+
+  describe("question", () => {
+    const question = { kind: "question", text: "Seu WhatsApp?", fieldSlug: "fone", tagName: "lead", retryText: "Manda com DDD", maxRetries: 1, timeout: 2, timeoutUnit: "hours" };
+    const flow = {
+      id: "f1", nodes: [start, block([{ text: "Oi" }, question]), say("ok", "Salvo {{fone}}"), say("late", "Ainda aí?")],
+      edges: [edge("t", "b"), edge("b", "ok"), edge("b", "late", "timeout")],
+    };
+
+    it("asks and waits: the next step does not run yet", async () => {
+      const w = world([flow]);
+      await w.run();
+      expect(sentTexts()).toEqual(["Oi", "Seu WhatsApp?"]);
+      expect(waiting(w)).toHaveLength(1);
+      expect(w.tables.scheduled_jobs).toEqual([expect.objectContaining({ type: "smart_delay_timeout" })]);
+    });
+
+    it("saves the answer, tags the contact and goes on", async () => {
+      const w = world([flow]);
+      await w.run();
+      await w.reply(waiting(w)[0], "85 99999-9999");
+      expect(w.tables.contact_custom_fields).toEqual([expect.objectContaining({ value: "85999999999" })]);
+      expect(w.tables.tags).toEqual([expect.objectContaining({ name: "lead" })]);
+      expect(sentTexts().at(-1)).toBe("Salvo 85999999999");
+    });
+
+    it("asks again when the answer is not valid, then gives up through its own output", async () => {
+      const w = world([flow]);
+      await w.run();
+      await w.reply(waiting(w)[0], "depois eu mando");
+      expect(sentTexts().at(-1)).toBe("Manda com DDD");
+      expect(waiting(w)).toHaveLength(1);
+      await w.reply(waiting(w)[0], "não quero");
+      expect(sentTexts().at(-1)).toBe("Ainda aí?");
+      expect(w.tables.contact_custom_fields).toEqual([]);
+    });
+
+    it("follows its own output when nobody answers", async () => {
+      const w = world([flow]);
+      await w.run();
+      await resumeSession(w.db, waiting(w)[0] as never, { flowId: "f1", channelId: "ch", contactId: "c", conversationId: "cv", workspaceId: "w", incomingMessage: {} } as never, { handle: "timeout" });
+      expect(sentTexts().at(-1)).toBe("Ainda aí?");
+    });
+  });
+
+  describe("buttons", () => {
+    const menu = block([{ text: "Quer?", buttons: [{ id: "s", title: "Quero", type: "postback" }, { id: "n", title: "Agora não", type: "postback" }] }]);
+    const nodes = [start, menu, say("yes", "Oba {{message}}"), say("no", "Tudo bem"), say("next", "segue")];
+    const flow = { id: "f1", nodes, edges: [edge("t", "b"), edge("b", "yes", "opt-s"), edge("b", "no", "opt-n")] };
+
+    it("each one carries where it leads", async () => {
+      await world([flow]).run();
+      expect(zernio.messages.sendInboxMessage.mock.calls[0][0].body.buttons.map((b: Row) => b.payload)).toEqual([
+        optionPayload("f1", "b", "opt-s"), optionPayload("f1", "b", "opt-n"),
+      ]);
+    });
+
+    it("a tap follows its own output", async () => {
+      const w = world([flow]);
+      await w.run();
+      expect(await w.tap("b", "opt-s", "Quero")).toBe(true);
+      expect(sentTexts()).toEqual(["Quer?", "Oba Quero"]);
+      expect(waiting(w)).toHaveLength(0);
+    });
+
+    it("typing the title counts as a tap, and other messages are left for other flows", async () => {
+      const w = world([flow]);
+      await w.run();
+      const session = waiting(w)[0] as never;
+      expect(await expectsMessage(w.db, session, { text: "bom dia" })).toBe(false);
+      expect(await expectsMessage(w.db, session, { text: "agora não" })).toBe(true);
+      await w.reply(waiting(w)[0], "agora não");
+      expect(sentTexts().at(-1)).toBe("Tudo bem");
+    });
+
+    it("with a next step too, goes on at once and still answers a later tap", async () => {
+      const w = world([{ ...flow, edges: [...flow.edges, edge("b", "next")] }]);
+      await w.run();
+      expect(sentTexts()).toEqual(["Quer?", "segue"]);
+      await w.tap("b", "opt-n", "Agora não");
+      expect(sentTexts().at(-1)).toBe("Tudo bem");
+    });
+
+    it("a tap from another workspace, or on a flow turned off, does nothing", async () => {
+      expect(await world([{ ...flow, workspace_id: "other" }]).tap("b", "opt-s", "Quero")).toBe(false);
+      expect(await world([{ ...flow, status: "draft" }]).tap("b", "opt-s", "Quero")).toBe(false);
+      expect(sentTexts()).toEqual([]);
+    });
+  });
+
+  it("sends a PDF as a file, and as a link where Instagram does not take files", async () => {
+    const flow = { id: "f1", nodes: [start, block([{ text: "Guia", mediaUrl: "https://x/g.pdf", mediaType: "file" }])], edges: [edge("t", "b")] };
+    await world([flow]).run();
+    const w = world([flow]);
+    w.tables.channels[0].platform = "whatsapp";
+    await w.run();
+    const [ig, wa] = zernio.messages.sendInboxMessage.mock.calls.map(([c]) => c.body);
+    expect(ig).toMatchObject({ message: "Guia\nhttps://x/g.pdf" });
+    expect(ig).not.toHaveProperty("attachmentUrl");
+    expect(wa).toMatchObject({ message: "Guia", attachmentUrl: "https://x/g.pdf", attachmentType: "file" });
+  });
+
+  describe("first message after a comment", () => {
+    const flow = {
+      id: "f1", edges: [edge("t", "b"), edge("b", "ok", "opt-s")],
+      nodes: [start, block([{ text: "Oi!" }, { kind: "delay", seconds: 3 }, { text: "Quer?", buttons: [{ id: "s", title: "Quero", type: "postback" }] }]), say("ok", "Oba")],
+    };
+    const comment = () => ({ variables: { comment_id: "k", post_id: "p" } });
+    const reply = { message: "Oi!\n\nQuer?", buttons: [{ type: "postback", title: "Quero", payload: optionPayload("f1", "b", "opt-s") }] };
+
+    it("goes as the single private reply Instagram allows, whole and with its button", async () => {
+      const w = world([flow]);
+      w.tables.conversations[0].late_conversation_id = null;
+      await w.run(comment());
+      expect(zernio.comments.sendPrivateReplyToComment).toHaveBeenCalledTimes(1);
+      expect(zernio.comments.sendPrivateReplyToComment.mock.calls[0][0].body).toMatchObject(reply);
+    });
+
+    it("also reaches who talked to us more than 24 hours ago", async () => {
+      const w = world([flow]);
+      w.tables.conversations[0].last_inbound_at = "2026-01-01T00:00:00Z";
+      await w.run(comment());
+      expect(zernio.messages.sendInboxMessage).not.toHaveBeenCalled();
+      expect(zernio.comments.sendPrivateReplyToComment.mock.calls[0][0].body).toMatchObject(reply);
+    });
+
+    it("does not try a second private reply for the same comment", async () => {
+      const w = world([{ id: "f1", nodes: [start, say("a", "um"), say("b2", "dois")], edges: [edge("t", "a"), edge("a", "b2")] }]);
+      w.tables.conversations[0].last_inbound_at = "2026-01-01T00:00:00Z";
+      await w.run(comment());
+      expect(zernio.comments.sendPrivateReplyToComment).toHaveBeenCalledTimes(1);
+      expect(w.tables.analytics_events.map((e) => e.event_type)).toContain("message_blocked_window");
+    });
+  });
+
+  it("the test panel stops at the question and shows the buttons", () => {
+    const sim = simulateFlow(
+      [start, block([{ text: "Oi", buttons: [{ title: "Quero", type: "postback" }] }, { kind: "question", text: "Nome?" }]), say("n", "x")] as never,
+      [edge("t", "b"), edge("b", "n")] as never,
+      { incomingMessage: "oi" }
+    );
+    expect(sim.steps.at(-1)).toMatchObject({ nodeId: "b", result: { texts: ["Oi", "Nome?"], buttons: [{ title: "Quero" }] } });
+  });
+
+  it("validation knows the outputs and points out what would go wrong", () => {
+    const check = (messages: Row[], handle?: string) =>
+      validateFlow([start, block(messages), say("n", "x")], [edge("t", "b"), edge("b", "n", handle)]);
+    const codes = (r: ReturnType<typeof validateFlow>) => [...r.errors, ...r.warnings].map((i) => i.code);
+    const q = { kind: "question", text: "Nome?" };
+    expect(codes(check([{ text: "a", buttons: [{ id: "s", title: "Q", type: "postback" }] }], "opt-s"))).toEqual([]);
+    expect(codes(check([q], "timeout"))).toEqual([]);
+    expect(codes(check([{ text: "a" }], "timeout"))).toContain("invalid_handle");
+    expect(codes(check([q, { text: "depois" }]))).toContain("question_not_last");
+    expect(codes(check([{ text: "a" }, { kind: "delay", seconds: 60 }]))).toContain("content_delay_invalid");
+    expect(codes(check([{ mediaUrl: "https://x/i.png" }]))).toEqual([]);
   });
 });

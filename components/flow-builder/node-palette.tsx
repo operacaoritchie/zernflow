@@ -34,7 +34,7 @@ interface PaletteCategory {
   items: PaletteItem[];
 }
 
-const categories: PaletteCategory[] = [
+export const PALETTE: PaletteCategory[] = [
   {
     name: "triggers",
     items: [
@@ -203,7 +203,7 @@ export function NodePalette({
           )}
         </div>
         <div className="safe-bottom flex-1 overflow-y-auto p-3">
-          {categories.map((category) => (
+          {PALETTE.map((category) => (
             <div key={category.name} className="mb-4">
               <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {t(`categories.${category.name}`)}
@@ -239,7 +239,7 @@ export function NodePalette({
         <p className="text-xs text-muted-foreground">{t("dragToCanvas")}</p>
       </div>
       <div className="flex-1 overflow-y-auto p-3">
-        {categories.map((category) => (
+        {PALETTE.map((category) => (
           <div key={category.name} className="mb-4">
             <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               {t(`categories.${category.name}`)}
