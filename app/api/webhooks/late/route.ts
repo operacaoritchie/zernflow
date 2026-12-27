@@ -62,6 +62,8 @@ interface WebhookPayload {
     /** WhatsApp: id of the tapped button or list row. */
     interactiveId?: string;
     interactiveType?: string;
+    /** The platform sent something with nothing to show, such as an empty card. */
+    noRenderableContent?: boolean;
   };
   timestamp: string;
 }
@@ -348,6 +350,10 @@ async function processMessageEvent(
   }).catch(() => {});
 
   // ── Flow engine ───────────────────────────────────────────────────────────
+
+  // Instagram follows a phone number with an empty card, as a second message.
+  // It is not a reply: a flow waiting for the number read it as an invalid one.
+  if (!msg.text && metadata?.noRenderableContent) return;
 
   // Opt-out / opt-in keywords work even when a person took over the chat.
   const handled = await handleGlobalKeywords(supabase, channel, contactId, msg.text || undefined, conv.id);

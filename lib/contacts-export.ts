@@ -1,4 +1,4 @@
-import { isPhone } from "@/lib/flow-engine/phone";
+import { isPhone, phoneDigits } from "@/lib/flow-engine/phone";
 
 /**
  * Bulk contact export: turns contacts (with their channels, tags and custom
@@ -49,7 +49,7 @@ const PREFERRED_PHONE_SLUGS = ["telefone_vaga", "telefone", "phone", "whatsapp"]
 /** Digits only, with Brazil's 55 added to 10/11-digit national numbers. */
 export function normalizePhoneBR(raw: string | null | undefined): string | null {
   if (!raw || !isPhone(raw)) return null;
-  const digits = raw.replace(/\D/g, "");
+  const digits = phoneDigits(raw);
   if (digits.length === 10 || digits.length === 11) return `55${digits}`;
   return digits;
 }

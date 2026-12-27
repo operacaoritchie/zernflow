@@ -1,4 +1,4 @@
-import { isPhone } from "@/lib/flow-engine/phone";
+import { isPhone, phoneDigits } from "@/lib/flow-engine/phone";
 
 /** Custom field types. `phone` and `cpf` were added in 00020. */
 export type CustomFieldType =
@@ -52,7 +52,7 @@ export function validateFieldValue(
   switch (type) {
     case "phone":
       return isPhone(value)
-        ? { ok: true, value: value.replace(/\D/g, "") }
+        ? { ok: true, value: phoneDigits(value) }
         : { ok: false, reason: "invalid" };
     case "cpf":
       return isCpf(value)
