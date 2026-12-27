@@ -159,7 +159,13 @@ export function NodeConfigSidebar({ node, nodes, edges, onChange, onClose, onDel
           />
         );
       case "condition":
-        return <ConditionPanel data={data} onChange={handleChange} />;
+        return (
+          <ConditionPanel
+            data={data}
+            onChange={handleChange}
+            availableVariables={getFlowVariables({ node, nodes, edges })}
+          />
+        );
       case "delay":
         return <DelayPanel data={data} onChange={handleChange} />;
       case "aiResponse":

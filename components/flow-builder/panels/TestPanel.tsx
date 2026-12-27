@@ -189,7 +189,7 @@ export function TestPanel({
                 )}
                 {t("test.pathResult", {
                   result: r.result ? t("test.true") : t("test.false"),
-                  path: r.path === "yes" ? t("yes") : r.path === "no" ? t("no") : r.path,
+                  path: r.result ? t("yes") : t("no"),
                 })}
               </span>
             </div>

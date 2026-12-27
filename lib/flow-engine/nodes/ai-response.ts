@@ -4,6 +4,36 @@ import type { FlowExecutionContext, AiResponseNodeData } from "../types";
 import { createZernioClient } from "@/lib/zernio-client";
 import { generateText, createGateway } from "ai";
 
+type AiMessage = { role: "user" | "assistant"; content: string };
+
+/**
+ * The conversation so far, oldest first. It comes from Zernio because received
+ * messages are not stored locally: the `messages` table only has what was sent,
+ * so the model never saw what the contact wrote.
+ */
+async function loadHistory(
+  zernio: ReturnType<typeof createZernioClient>,
+  conversationId: string,
+  accountId: string,
+  limit: number
+): Promise<AiMessage[]> {
+  try {
+    const res = await zernio.messages.getInboxConversationMessages({
+      path: { conversationId },
+      query: { accountId, limit: Math.min(Math.max(limit, 1), 100), sortOrder: "desc" },
+    });
+    return [...(res.data?.messages ?? [])]
+      .reverse()
+      .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""))
+      .flatMap((m): AiMessage[] =>
+        m.message ? [{ role: m.direction === "outgoing" ? "assistant" : "user", content: m.message }] : []
+      );
+  } catch (error) {
+    console.error("Could not read the conversation for the AI response:", error);
+    return [];
+  }
+}
+
 // Halt the run: continuing would let a downstream Send Message deliver the
 // literal "{{ai_response}}" token to the contact (same pause mechanism as
 // humanTakeover, but the session is cancelled rather than completed).
@@ -73,28 +103,16 @@ export async function executeAiResponse(
     lateConversationId = conversation.late_conversation_id;
   }
 
-  // Fetch last N messages from the conversation for context
-  const contextMessages = data.contextMessages || 10;
-  const { data: recentMessages } = await supabase
-    .from("messages")
-    .select("direction, text")
-    .eq("conversation_id", context.conversationId)
-    .order("created_at", { ascending: false })
-    .limit(contextMessages);
+  const aiMessages = await loadHistory(zernio, lateConversationId, lateAccountId, data.contextMessages || 10);
 
-  // Build messages array for the AI
-  const aiMessages: Array<{ role: "user" | "assistant"; content: string }> = [];
-
-  if (recentMessages && recentMessages.length > 0) {
-    // Reverse to get chronological order (oldest first)
-    const chronological = [...recentMessages].reverse();
-    for (const msg of chronological) {
-      if (!msg.text) continue;
-      aiMessages.push({
-        role: msg.direction === "inbound" ? "user" : "assistant",
-        content: msg.text,
-      });
-    }
+  // Zernio may not list the message that started this run yet, and a failed read
+  // leaves nothing at all: the model still has to see what it is answering.
+  const latest = context.incomingMessage.text ?? (aiMessages.length === 0 ? context.variables?.message : undefined);
+  const lastFromContact = aiMessages.filter((m) => m.role === "user").at(-1);
+  const unanswered = aiMessages.slice(aiMessages.findLastIndex((m) => m.role === "assistant") + 1);
+  const listed = lastFromContact?.content === latest || unanswered.some((m) => m.content === latest);
+  if (latest && !listed) {
+    aiMessages.push({ role: "user", content: latest });
   }
 
   try {

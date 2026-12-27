@@ -1,18 +1,15 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
+import { toEditorRule, type ConditionRule } from "@/lib/flow-engine/conditions";
 import { useT } from "@/lib/i18n/provider";
-
-interface Condition {
-  field: string;
-  operator: string;
-  value: string;
-}
+import { PLATFORM_LABELS } from "@/lib/platforms";
 
 interface ConditionPanelData {
-  conditions?: Condition[];
+  conditions?: ConditionRule[];
   logic?: "and" | "or";
   [key: string]: unknown;
 }
@@ -20,55 +17,71 @@ interface ConditionPanelData {
 interface ConditionPanelProps {
   data: Record<string, unknown>;
   onChange: (data: Record<string, unknown>) => void;
+  availableVariables?: string[];
 }
 
-const fieldOptions = [
-  { value: "tag" },
-  { value: "custom_field" },
-  { value: "platform" },
-  { value: "variable" },
-  { value: "is_subscribed" },
-  { value: "last_interaction" },
-];
+const ANY_VALUE = ["equals", "not_equals", "contains", "exists", "gt", "lt", "is_phone"];
 
-const operatorOptions = [
-  { value: "equals" },
-  { value: "not_equals" },
-  { value: "contains" },
-  { value: "exists" },
-  { value: "gt" },
-  { value: "lt" },
-  { value: "is_phone" },
-];
+/** What can be compared, and the operators that make sense for each. */
+const OPERATORS: Record<string, string[]> = {
+  tag: ["equals", "not_equals", "contains", "exists"],
+  custom_field: ANY_VALUE,
+  platform: ["equals", "not_equals"],
+  variable: ANY_VALUE,
+  is_subscribed: ["equals"],
+  last_interaction: ["gt", "lt"],
+};
 
-export function ConditionPanel({ data: rawData, onChange }: ConditionPanelProps) {
+const DEFAULT_VALUE: Record<string, string> = { is_subscribed: "true", platform: "instagram", last_interaction: "24" };
+
+const controlClass =
+  "w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500";
+
+export function ConditionPanel({ data: rawData, onChange, availableVariables = [] }: ConditionPanelProps) {
   const data = rawData as ConditionPanelData;
   const t = useT("builder");
-  const conditions = data.conditions || [];
+  const conditions = (data.conditions || []).map(toEditorRule);
   const logic = data.logic || "and";
+  const [fields, setFields] = useState<Array<{ slug: string; name: string }> | null>(null);
+  const [tags, setTags] = useState<string[]>([]);
 
-  const addCondition = useCallback(() => {
+  useEffect(() => {
+    let alive = true;
+    const supabase = createClient();
+    supabase
+      .from("custom_field_definitions")
+      .select("slug, name")
+      .order("name", { ascending: true })
+      .then(({ data: rows }) => alive && setFields(rows ?? []));
+    supabase
+      .from("tags")
+      .select("name")
+      .order("name", { ascending: true })
+      .then(({ data: rows }) => alive && setTags((rows ?? []).map((row) => row.name)));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const addCondition = () => {
     onChange({
       ...data,
       conditions: [...conditions, { field: "tag", operator: "equals", value: "" }],
     });
-  }, [data, conditions, onChange]);
+  };
 
-  const updateCondition = useCallback(
-    (index: number, updated: Condition) => {
-      const updated_conditions = [...conditions];
-      updated_conditions[index] = updated;
-      onChange({ ...data, conditions: updated_conditions });
-    },
-    [data, conditions, onChange]
-  );
+  const updateCondition = (index: number, updated: ConditionRule) => {
+    onChange({ ...data, conditions: conditions.map((c, i) => (i === index ? updated : c)) });
+  };
 
-  const removeCondition = useCallback(
-    (index: number) => {
-      onChange({ ...data, conditions: conditions.filter((_, i) => i !== index) });
-    },
-    [data, conditions, onChange]
-  );
+  const removeCondition = (index: number) => {
+    onChange({ ...data, conditions: conditions.filter((_, i) => i !== index) });
+  };
+
+  // Each field has its own operators and kind of value, so a new one starts clean.
+  const changeField = (index: number, field: string) => {
+    updateCondition(index, { field, operator: OPERATORS[field][0], value: DEFAULT_VALUE[field] ?? "" });
+  };
 
   const toggleLogic = useCallback(() => {
     onChange({ ...data, logic: logic === "and" ? "or" : "and" });
@@ -132,17 +145,50 @@ export function ConditionPanel({ data: rawData, onChange }: ConditionPanelProps)
               <div className="space-y-2">
                 <select
                   value={condition.field}
-                  onChange={(e) =>
-                    updateCondition(index, { ...condition, field: e.target.value })
-                  }
-                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  onChange={(e) => changeField(index, e.target.value)}
+                  className={controlClass}
                 >
-                  {fieldOptions.map((f) => (
-                    <option key={f.value} value={f.value}>
-                      {t(`fields.${f.value}`)}
+                  {Object.keys(OPERATORS).map((field) => (
+                    <option key={field} value={field}>
+                      {t(`fields.${field}`)}
                     </option>
                   ))}
                 </select>
+
+                {/* Which custom field or variable */}
+                {condition.field === "custom_field" && (
+                  <>
+                    <select
+                      value={condition.key ?? ""}
+                      onChange={(e) => updateCondition(index, { ...condition, key: e.target.value })}
+                      className={controlClass}
+                    >
+                      <option value="">{t("condition.selectField")}</option>
+                      {/* Keeps a saved choice visible even if the field was removed. */}
+                      {condition.key && !fields?.some((f) => f.slug === condition.key) && (
+                        <option value={condition.key}>{condition.key}</option>
+                      )}
+                      {(fields ?? []).map((f) => (
+                        <option key={f.slug} value={f.slug}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </select>
+                    {fields?.length === 0 && (
+                      <p className="text-xs text-muted-foreground">{t("condition.noFields")}</p>
+                    )}
+                  </>
+                )}
+                {condition.field === "variable" && (
+                  <input
+                    type="text"
+                    list="condition-variables"
+                    value={condition.key ?? ""}
+                    onChange={(e) => updateCondition(index, { ...condition, key: e.target.value.trim() })}
+                    placeholder={t("condition.variablePlaceholder")}
+                    className={controlClass}
+                  />
+                )}
 
                 {/* Operator */}
                 <select
@@ -150,25 +196,21 @@ export function ConditionPanel({ data: rawData, onChange }: ConditionPanelProps)
                   onChange={(e) =>
                     updateCondition(index, { ...condition, operator: e.target.value })
                   }
-                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  className={controlClass}
                 >
-                  {operatorOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {t(`operatorOptions.${o.value}`)}
+                  {/* Keeps an operator saved before this list was narrowed. */}
+                  {[...new Set([...(OPERATORS[condition.field] ?? ANY_VALUE), condition.operator])].map((o) => (
+                    <option key={o} value={o}>
+                      {t(`operatorOptions.${o}`)}
                     </option>
                   ))}
                 </select>
 
                 {/* Value (hidden for operators that take none) */}
                 {condition.operator !== "exists" && condition.operator !== "is_phone" && (
-                  <input
-                    type="text"
-                    value={condition.value}
-                    onChange={(e) =>
-                      updateCondition(index, { ...condition, value: e.target.value })
-                    }
-                    placeholder={t("condition.valuePlaceholder")}
-                    className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  <ValueInput
+                    condition={condition}
+                    onChange={(value) => updateCondition(index, { ...condition, value })}
                   />
                 )}
               </div>
@@ -176,6 +218,17 @@ export function ConditionPanel({ data: rawData, onChange }: ConditionPanelProps)
           </div>
         ))}
       </div>
+
+      <datalist id="condition-variables">
+        {availableVariables.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+      <datalist id="condition-tags">
+        {tags.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
 
       {/* Add Condition */}
       <button
@@ -193,5 +246,40 @@ export function ConditionPanel({ data: rawData, onChange }: ConditionPanelProps)
         </p>
       )}
     </div>
+  );
+}
+
+function ValueInput({ condition, onChange }: { condition: ConditionRule; onChange: (value: string) => void }) {
+  const t = useT("builder");
+  const { field, value } = condition;
+
+  if (field === "is_subscribed" || field === "platform") {
+    const options: Array<[string, string]> =
+      field === "platform" ? Object.entries(PLATFORM_LABELS) : [["true", t("yes")], ["false", t("no")]];
+    return (
+      <select value={value.toLowerCase()} onChange={(e) => onChange(e.target.value)} className={controlClass}>
+        {!options.some(([key]) => key === value.toLowerCase()) && <option value={value.toLowerCase()}>{value}</option>}
+        {options.map(([key, label]) => (
+          <option key={key} value={key}>
+            {label}
+          </option>
+        ))}
+      </select>
+    );
+  }
+
+  const hours = field === "last_interaction";
+  return (
+    <input
+      type={hours ? "number" : "text"}
+      min={hours ? 0 : undefined}
+      list={field === "tag" ? "condition-tags" : undefined}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={t(
+        hours ? "condition.hoursPlaceholder" : field === "tag" ? "condition.tagPlaceholder" : "condition.valuePlaceholder"
+      )}
+      className={controlClass}
+    />
   );
 }

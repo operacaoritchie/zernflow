@@ -17,6 +17,9 @@ type BuilderTriggerType = (typeof BUILDER_TRIGGER_TYPES)[number];
 const isBuilderTriggerType = (t: string): t is BuilderTriggerType =>
   (BUILDER_TRIGGER_TYPES as readonly string[]).includes(t);
 
+const texts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.trim() !== "") : [];
+
 export interface DesiredTrigger {
   flow_id: string;
   /** null = every channel of the workspace; set = only that channel */
@@ -60,6 +63,10 @@ export function buildDesiredTriggers(
         if (type !== "live_comment" && Array.isArray(postIds) && postIds.length > 0) config.postIds = postIds;
         const replyText = data.replyText ?? nodeConfig.replyText;
         if (typeof replyText === "string" && replyText.trim()) config.replyText = replyText;
+        const replyVariations = texts(data.replyVariations ?? nodeConfig.replyVariations);
+        if (replyVariations.length > 0) config.replyVariations = replyVariations;
+        const excludeKeywords = texts(data.excludeKeywords ?? nodeConfig.excludeKeywords);
+        if (excludeKeywords.length > 0) config.excludeKeywords = excludeKeywords;
       } else if (type === "postback" || type === "quick_reply") {
         const payload = data.payload ?? nodeConfig.payload;
         if (payload !== undefined) config.payload = payload;
@@ -81,10 +88,11 @@ export function buildDesiredTriggers(
         priority: typeof nodeConfig.priority === "number" ? nodeConfig.priority : 0,
       };
 
-      // postIds (post scoping) and replyText (the public reply on the comment)
-      // are dropped from the DM row: a DM has neither a post nor a comment.
+      // postIds (post scoping), replyText and replyVariations (the public reply
+      // on the comment) are dropped from the DM row: a DM has neither a post nor
+      // a comment.
       if (type === "comment_keyword" && data.alsoMatchInDms === true && config.keywords?.length) {
-        const { postIds: _postIds, replyText: _replyText, ...dmConfig } = config;
+        const { postIds: _postIds, replyText: _replyText, replyVariations: _variations, ...dmConfig } = config;
         return [row, { ...row, type: "keyword" as TriggerType, config: dmConfig }];
       }
 

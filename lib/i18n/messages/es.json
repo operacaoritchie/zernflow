@@ -348,7 +348,7 @@
       "platform": "Plataforma",
       "variable": "Variable",
       "is_subscribed": "Está suscrito",
-      "last_interaction": "Última interacción"
+      "last_interaction": "Horas desde la última interacción"
     },
     "operatorOptions": {
       "equals": "igual a",
@@ -367,7 +367,12 @@
       "valuePlaceholder": "Valor...",
       "add": "Añadir condición",
       "hint": "Añade condiciones para crear ramificaciones. Los contactos que cumplen las condiciones van por la ruta “Sí”; los demás, por “No”.",
-      "conditionsWord": "las condiciones"
+      "conditionsWord": "las condiciones",
+      "selectField": "Elige un campo...",
+      "variablePlaceholder": "Nombre de la variable",
+      "tagPlaceholder": "Nombre de la etiqueta",
+      "hoursPlaceholder": "Horas",
+      "noFields": "Aún no hay campos personalizados. Crea uno en Ajustes."
     },
     "ai": {
       "systemPrompt": "Prompt del sistema",

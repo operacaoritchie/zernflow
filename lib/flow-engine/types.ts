@@ -1,4 +1,5 @@
 import type { NodeType, Platform } from "@/lib/types/database";
+import type { ConditionRule } from "./conditions";
 
 export interface FlowNode {
   id: string;
@@ -72,12 +73,8 @@ export interface SendMessageNodeData {
 }
 
 export interface ConditionNodeData {
-  conditions: Array<{
-    field: string;
-    operator: "equals" | "not_equals" | "contains" | "exists" | "gt" | "lt" | "is_phone";
-    value: string;
-  }>;
-  logic: "and" | "or";
+  conditions: ConditionRule[];
+  logic?: "and" | "or";
 }
 
 export interface DelayNodeData {
@@ -111,6 +108,7 @@ export interface GoToFlowNodeData {
 }
 
 export interface HumanTakeoverNodeData {
+  /** Internal note for the team; never sent to the contact. */
   message?: string;
 }
 
@@ -135,7 +133,6 @@ export interface CommentReplyNodeData {
 export interface PrivateReplyNodeData {
   /** Text to send as a private DM to the commenter. Supports {{variable}} interpolation. */
   text: string;
-  imageUrl?: string;
 }
 
 export interface AiResponseNodeData {
@@ -200,4 +197,8 @@ export interface FlowExecutionContext {
   };
   variables?: Record<string, string>;
   platform?: Platform;
+  /** Sessions waiting for this flow to end ("return after"), innermost last. */
+  flowStack?: Array<{ sessionId: string }>;
+  /** Go To Flow jumps made in this run, to stop flows that call each other. */
+  flowJumps?: number;
 }

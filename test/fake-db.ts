@@ -27,8 +27,9 @@ export function fakeDb(tables: Record<string, Row[]>, failOn: string[] = []) {
         return api;
       },
       limit: (n: number) => ((rows = rows.slice(0, n)), api),
-      maybeSingle: async () => ({ data: error ? null : (rows[0] ?? null), error }),
-      single: async () => ({ data: error ? null : (rows[0] ?? null), error }),
+      // Go through result() so update(...).single() applies the patch, like supabase-js.
+      maybeSingle: async () => ({ data: result().data?.[0] ?? null, error }),
+      single: async () => ({ data: result().data?.[0] ?? null, error }),
       then: (ok: (v: ReturnType<typeof result>) => unknown) => Promise.resolve(result()).then(ok),
     };
     return api;

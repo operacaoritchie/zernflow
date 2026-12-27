@@ -151,4 +151,33 @@ describe("buildDesiredTriggers", () => {
       expect(row.config).toMatchObject({ builderManaged: true });
     }
   });
+
+  it("publishes the reply variations and the excluded keywords of a comment trigger", () => {
+    const [comment, dm] = buildDesiredTriggers(
+      [
+        triggerNode({
+          triggerType: "comment_keyword",
+          alsoMatchInDms: true,
+          keywords: [{ value: "live", matchType: "exact" }],
+          replyText: "A",
+          replyVariations: ["A", " ", "B"],
+          excludeKeywords: ["reembolso"],
+        }),
+      ],
+      FLOW_ID,
+    );
+    expect(comment.config).toMatchObject({ replyText: "A", replyVariations: ["A", "B"], excludeKeywords: ["reembolso"] });
+    // A DM has no comment to answer in public, but an excluded word still counts.
+    expect(dm.config).not.toHaveProperty("replyVariations");
+    expect(dm.config).toMatchObject({ excludeKeywords: ["reembolso"] });
+  });
+
+  it("does not publish empty variation or exclusion lists", () => {
+    const [row] = buildDesiredTriggers(
+      [triggerNode({ triggerType: "comment_keyword", keywords: [{ value: "live" }], replyVariations: ["  "], excludeKeywords: [] })],
+      FLOW_ID,
+    );
+    expect(row.config).not.toHaveProperty("replyVariations");
+    expect(row.config).not.toHaveProperty("excludeKeywords");
+  });
 });

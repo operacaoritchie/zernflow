@@ -8,6 +8,7 @@ import {
 } from "@/lib/zernio-webhook";
 import { backfillInboxConversations } from "@/lib/inbox-sync";
 import { isSupportedPlatform } from "@/lib/platforms";
+import { channelPatch } from "@/lib/channel-sync";
 
 async function getWorkspace(supabase: Awaited<ReturnType<typeof createClient>>) {
   const {
@@ -31,7 +32,8 @@ async function getWorkspace(supabase: Awaited<ReturnType<typeof createClient>>) 
  *
  * Syncs all Zernio accounts as channels for the current workspace.
  * Creates new channels for accounts not yet in the DB.
- * Deactivates channels whose Zernio accounts no longer exist.
+ * Deactivates channels whose Zernio accounts no longer exist, and turns them
+ * back on when the account returns.
  */
 export async function POST() {
   const supabase = await createClient();
@@ -84,20 +86,18 @@ export async function POST() {
       const existing = existingByZernioId.get(account._id);
 
       if (existing) {
-        if (
-          existing.username !== (account.username || null) ||
-          existing.display_name !== (account.displayName || account.username || null) ||
-          existing.profile_picture !== profilePic
-        ) {
-          await supabase
+        const patch = channelPatch(existing, acc);
+        if (patch) {
+          const { error: updateErr } = await supabase
             .from("channels")
-            .update({
-              username: account.username || null,
-              display_name: account.displayName || account.username || null,
-              profile_picture: profilePic,
-            })
+            .update(patch)
             .eq("id", existing.id);
-          updated++;
+          if (updateErr) {
+            console.error("[channels/sync] channel update failed:", updateErr);
+            failed.push(`${account.platform}: ${updateErr.message}`);
+          } else {
+            updated++;
+          }
         }
       } else {
         const { error: insertErr } = await supabase.from("channels").insert({
