@@ -49,7 +49,17 @@ export const contactUpdate = writeTool({
       toSave.push({ def, value: check.value });
     }
 
-    // ── Write ──
+    // ── Write ── (fields first: one call, so either all of them are saved or none)
+    if (toSave.length) {
+      const stamp = new Date().toISOString();
+      const { error } = await db
+        .from("contact_custom_fields")
+        .upsert(
+          toSave.map(({ def, value }) => ({ contact_id: contactId, field_id: def.id, value, updated_at: stamp })),
+          { onConflict: "contact_id,field_id" }
+        );
+      if (error) throw new Error(error.message);
+    }
     const existingTags = must(await db.from("contact_tags").select("tag_id").eq("contact_id", contactId), "contact tags") as Array<{ tag_id: string }>;
     const has = new Set(existingTags.map((t) => t.tag_id));
     const toAdd = [...new Set(add.map((n) => tagId(n)!))].filter((id) => !has.has(id));
@@ -61,16 +71,6 @@ export const contactUpdate = writeTool({
       const { error } = await db.from("contact_tags").delete().eq("contact_id", contactId).eq("tag_id", tagId(n)!);
       if (error) throw new Error(error.message);
     }
-    const existingValues = must(await db.from("contact_custom_fields").select("id, field_id").eq("contact_id", contactId), "fields") as Array<{ id: string; field_id: string }>;
-    for (const { def, value } of toSave) {
-      const row = existingValues.find((v) => v.field_id === def.id);
-      const stamp = new Date().toISOString();
-      const res = row
-        ? await db.from("contact_custom_fields").update({ value, updated_at: stamp }).eq("id", row.id)
-        : await db.from("contact_custom_fields").insert({ contact_id: contactId, field_id: def.id, value });
-      if (res.error) throw new Error(res.error.message);
-    }
-
     return {
       contact_id: contactId,
       tags_added: add.filter((n) => toAdd.includes(tagId(n)!)),
