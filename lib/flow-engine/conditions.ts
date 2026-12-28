@@ -21,6 +21,8 @@ export interface ConditionFacts {
 
 const HOUR_MS = 60 * 60 * 1000;
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** People write in capitals and leave accents out: "FEBRE" and "gravida" must match too. */
+const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
 /**
  * Rewrites the older forms ("tag:VIP" equals true, "variable:x", a bare field
@@ -42,11 +44,11 @@ export function toEditorRule(rule: ConditionRule): ConditionRule {
 function compare(actual: string | undefined, operator: string, expected: string): boolean {
   switch (operator) {
     case "equals":
-      return actual === expected;
+      return actual !== undefined && actual !== null && plain(String(actual)) === plain(expected);
     case "not_equals":
-      return actual !== expected;
+      return !compare(actual, "equals", expected);
     case "contains":
-      return actual?.includes(expected) || false;
+      return actual ? plain(String(actual)).includes(plain(expected)) : false;
     case "exists":
       return actual !== undefined && actual !== null && actual !== "";
     case "gt":

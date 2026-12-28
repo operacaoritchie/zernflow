@@ -2,6 +2,12 @@
 
 O que mudou para quem usa e mantém o ZernFlow. O mais novo vem primeiro.
 
+## 28/12/2026
+
+### Corrigido
+
+- **Condição:** não diferencia mais maiúsculas nem acentos. "FEBRE" e "gravida" valem como "febre" e "grávida". (#43)
+
 ## 27/12/2026
 
 ### Novo
