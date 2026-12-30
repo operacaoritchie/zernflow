@@ -46,6 +46,8 @@ Owners and admins pick an emoji or a picture in **Settings → General**. It rep
 
 ## Quick Start
 
+> **Deploying to a new account (GitHub, Supabase, Vercel)?** Follow [`docs/instalar-do-zero.md`](docs/instalar-do-zero.md) (in Portuguese), with a check after each step. AI agents should start at [`AGENTS.md`](AGENTS.md).
+
 ### Prerequisites
 
 - Node.js 20.9+
@@ -58,7 +60,7 @@ Owners and admins pick an emoji or a picture in **Settings → General**. It rep
 1. **Clone the repo**
 
 ```bash
-git clone https://github.com/zernio-dev/zernflow.git
+git clone https://github.com/operacaoritchie/zernflow.git
 cd zernflow
 npm install
 ```
@@ -73,6 +75,8 @@ Create a free project at [supabase.com](https://supabase.com). Then run the SQL 
 # lets a WhatsApp channel be stored at all.
 ```
 
+For a deployed app, also fill in and run `supabase/setup/pos-instalacao.sql`. It schedules the calls to `/api/cron/*`; without it, delays, sequences and scheduled broadcasts never run.
+
 3. **Configure environment**
 
 ```bash
@@ -86,6 +90,7 @@ NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 CRON_SECRET=your-cron-secret              # For sequence processor + job scheduler
+NEXT_PUBLIC_APP_URL=http://localhost:3000 # Public URL; the Zernio webhook is registered with it
 # AI_GATEWAY_API_KEY=...                  # Optional, for self-hosted (Vercel handles this automatically)
 ```
 

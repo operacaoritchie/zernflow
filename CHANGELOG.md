@@ -2,6 +2,14 @@
 
 O que mudou para quem usa e mantém o ZernFlow. O mais novo vem primeiro.
 
+## 30/12/2026
+
+### Novo
+
+- **Editar transmissão:** botão de lápis na lista, em rascunhos e agendadas, e troca de nome dentro da transmissão. Trocar só o nome não desmarca o agendamento.
+- **Prévia do template:** mostra os botões e avisa quando há imagem, vídeo ou documento no topo, que o envio pela tela ainda não anexa.
+- **Guia de instalação em outra conta:** `docs/instalar-do-zero.md`, `AGENTS.md` e `supabase/setup/`.
+
 ## 28/12/2026
 
 ### Corrigido
