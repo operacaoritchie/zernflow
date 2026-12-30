@@ -1,21 +1,15 @@
 -- Rode UMA vez no SQL Editor, depois de todas as migrations. Pode ser repetido sem estragar nada.
--- Antes, troque os dois valores entre << >>. Nunca salve este arquivo preenchido no repositório.
---   <<CRON_SECRET>>      o mesmo valor da variável CRON_SECRET na Vercel
+-- Antes, troque o valor entre << >>.
 --   <<ENDERECO_DO_APP>>  https://seu-app.vercel.app, sem barra no fim
 
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
--- 1. O segredo mora no cofre, não no texto das tarefas (que fica gravado no histórico do cron).
+-- 1. O segredo nasce no cofre e ninguém precisa ver. O app pergunta ao banco se o que chegou confere.
 do $$
-declare
-  v_id uuid;
 begin
-  select id into v_id from vault.decrypted_secrets where name = 'zernflow_cron_secret';
-  if v_id is null then
-    perform vault.create_secret('<<CRON_SECRET>>', 'zernflow_cron_secret');
-  else
-    perform vault.update_secret(v_id, '<<CRON_SECRET>>');
+  if not exists (select 1 from vault.decrypted_secrets where name = 'zernflow_cron_secret') then
+    perform vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'zernflow_cron_secret');
   end if;
 end;
 $$;

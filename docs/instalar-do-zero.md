@@ -2,7 +2,7 @@
 
 Guia para subir **GitHub + Supabase + Vercel + Zernio** em contas novas. Serve para uma pessoa ou para uma IA com acesso ao terminal. Leva o sistema vazio, pronto para usar.
 
-> Conferido em 30/12/2026: as 27 migrations rodaram em ordem num Postgres 16 vazio, com as partes próprias do Supabase simuladas, e `ALL_MIGRATIONS.sql` deu exatamente o mesmo banco (36 tabelas). Os comandos de `supabase/setup/` também passaram, com `pg_cron` e `pg_net` simulados. O caminho completo em contas novas de verdade ainda não foi percorrido.
+> Conferido em 30/12/2026: as 28 migrations rodaram em ordem num Postgres 16 vazio, com as partes próprias do Supabase simuladas, e `ALL_MIGRATIONS.sql` deu exatamente o mesmo banco (36 tabelas). Os comandos de `supabase/setup/` também passaram, com `pg_cron` e `pg_net` simulados. O caminho completo em contas novas de verdade ainda não foi percorrido.
 
 ## Regras para quem instala (pessoa ou IA)
 
@@ -52,8 +52,7 @@ npx tsc --noEmit && npm test
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase, configurações de API | Sim |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase, chave pública (`anon` ou `publishable`) | Sim |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase, chave `service_role` ou `secret`. **Ignora todas as regras de acesso: só na Vercel** | Sim |
-| `CRON_SECRET` | `openssl rand -hex 32` | Sim |
-| `NEXT_PUBLIC_APP_URL` | Endereço público do app. É com ele que o webhook é registrado na Zernio | Sim |
+| `NEXT_PUBLIC_APP_URL` | Endereço público do app. É com ele que o webhook é registrado na Zernio. Use o domínio de produção: o endereço `...-NOME-DA-CONTA.vercel.app` pode estar atrás da proteção da Vercel | Sim |
 | `AI_GATEWAY_API_KEY` | Vercel AI Gateway. Só para o bloco de IA fora da Vercel | Não |
 | `MCP_ENABLED` | `false` desliga o servidor MCP | Não |
 
@@ -80,12 +79,15 @@ A pessoa dona se cadastra em `/register` e confirma o e-mail. Cada conta nova ga
 
 ## Passo 6. Pós-instalação do banco
 
-Abra `supabase/setup/pos-instalacao.sql`, troque os dois valores entre `<< >>` e rode no SQL Editor. **Sem este passo, esperas, sequências e transmissões não saem**, porque quem chama `/api/cron/*` são as tarefas do banco.
+Abra `supabase/setup/pos-instalacao.sql`, troque o endereço entre `<< >>` e rode no SQL Editor. Ele cria o segredo das tarefas dentro do banco: não há nada para copiar para a Vercel. **Sem este passo, esperas, sequências e transmissões não saem**, porque quem chama `/api/cron/*` são as tarefas do banco.
 
-**Conferência:** rode `supabase/setup/conferir.sql`. Todas as linhas com `ok = true`. E, com o segredo:
+**Conferência:** rode `supabase/setup/conferir.sql`. Todas as linhas com `ok = true`. Para testar a chamada de ponta a ponta, rode no SQL Editor:
 
-```bash
-curl -s -H "Authorization: Bearer $CRON_SECRET" https://ENDERECO_DO_APP/api/cron/broadcasts   # {"processed":0}
+```sql
+select net.http_get('https://ENDERECO_DO_APP/api/cron/broadcasts', headers := jsonb_build_object('Authorization',
+  'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'zernflow_cron_secret')));
+-- alguns segundos depois: status 200 e {"processed":0}
+select status_code, left(content, 80) from net._http_response order by created desc limit 1;
 ```
 
 ## Passo 7. Zernio
@@ -104,7 +106,7 @@ No Supabase, em **Authentication**, ligue o *OAuth Server*, com *Authorization P
 
 | Sintoma | Causa provável |
 |---|---|
-| `/api/cron/*` responde 401 em JSON | `CRON_SECRET` da Vercel diferente do que está no cofre |
+| `/api/cron/*` responde 401 em JSON | Falta o segredo `zernflow_cron_secret` no cofre ou a migration 00028 |
 | `/api/cron/*` responde 401 em HTML | A proteção da Vercel está bloqueando (passo 3) |
 | Mensagem não chega | `NEXT_PUBLIC_APP_URL` errado no momento da sincronização. Corrija, publique de novo e sincronize |
 | Espera ou sequência não anda | `select status, return_message from cron.job_run_details order by start_time desc limit 5;` |

@@ -4,7 +4,7 @@ select 'tabelas públicas: 36' as conferencia,
 union all select 'RLS ligado em todas',
        not exists (select 1 from pg_tables where schemaname = 'public' and not rowsecurity)
 union all select 'segredo das tarefas no cofre',
-       exists (select 1 from vault.decrypted_secrets where name = 'zernflow_cron_secret' and decrypted_secret not like '%<<%')
+       exists (select 1 from vault.decrypted_secrets where name = 'zernflow_cron_secret' and length(decrypted_secret) >= 32)
 union all select 'três tarefas de cada minuto',
        (select count(*) from cron.job where jobname in ('zernflow-jobs', 'zernflow-sequences', 'zernflow-broadcasts')
           and active and command not like '%<<%') = 3

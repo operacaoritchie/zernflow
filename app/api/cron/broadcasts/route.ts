@@ -11,11 +11,11 @@ export const maxDuration = 30;
  * scheduled_for <= now). Same launch as "send now": recipients are checked by
  * the send policy and one delivery job per eligible recipient is queued.
  *
- * Auth: "Authorization: Bearer <CRON_SECRET>".
+ * Auth: "Authorization: Bearer <secret>".
  * GET /api/cron/broadcasts
  */
 export async function GET(request: NextRequest) {
-  if (!isCronAuthorized(request)) {
+  if (!(await isCronAuthorized(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

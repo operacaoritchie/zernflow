@@ -1636,6 +1636,12 @@ export interface Database {
       [_ in never]: never;
     };
     Functions: {
+      cron_secret_ok: {
+        Args: {
+          p_secret: string;
+        };
+        Returns: boolean;
+      };
       match_contacts_by_phone: {
         Args: {
           p_workspace: string;

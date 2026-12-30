@@ -10,6 +10,10 @@ O que mudou para quem usa e mantém o ZernFlow. O mais novo vem primeiro.
 - **Prévia do template:** mostra os botões e avisa quando há imagem, vídeo ou documento no topo, que o envio pela tela ainda não anexa.
 - **Guia de instalação em outra conta:** `docs/instalar-do-zero.md`, `AGENTS.md` e `supabase/setup/`.
 
+### Segurança
+
+- **Tarefas agendadas:** o segredo delas existe só no cofre do Supabase (migration 00028). A variável `CRON_SECRET` não é mais usada. As tarefas de cada minuto só chamam o servidor quando há trabalho.
+
 ### Melhorado
 
 - **Velocidade:** o servidor passou da Virgínia para o Oregon (`pdx1`), ao lado do banco.

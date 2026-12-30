@@ -36,10 +36,10 @@ function wasSessionWrittenRecently(updatedAt: string): boolean {
 /**
  * Cron job handler that processes scheduled jobs.
  * Call via Vercel Cron or external cron every 10-30 seconds.
- * GET /api/cron/jobs with "Authorization: Bearer <CRON_SECRET>"
+ * GET /api/cron/jobs with "Authorization: Bearer <secret>"
  */
 export async function GET(request: NextRequest) {
-  if (!isCronAuthorized(request)) {
+  if (!(await isCronAuthorized(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
