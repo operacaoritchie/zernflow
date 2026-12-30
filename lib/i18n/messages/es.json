@@ -209,6 +209,8 @@
       "failed": "Falló",
       "skipped": "Omitida"
     },
+    "editTitle": "Editar difusión",
+    "rename": "Renombrar difusión",
     "deleteTitle": "Eliminar difusión",
     "deleteMessage": "\"{name}\" y su historial de destinatarios se eliminarán permanentemente. Esto no se puede deshacer.",
     "wizard": {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { durationMinutes, formatParam, parseParam, renderTemplate, sentTagOf, tagFilter, parseTagFilter } from "./broadcast-draft";
+import { durationMinutes, formatParam, parseParam, renderTemplate, sentTagOf, tagFilter, parseTagFilter, newBroadcastName } from "./broadcast-draft";
 
 describe("audience by tags", () => {
   it("is anyone with one of the tags, except who has any excluded tag", () => {
@@ -53,5 +53,15 @@ describe("the rest of the draft", () => {
     expect(sentTagOf({ text: "x", tagOnSent: " convite-recebeu " })).toBe("convite-recebeu");
     expect(sentTagOf({ text: "x" })).toBeNull();
     expect(sentTagOf(null)).toBeNull();
+  });
+});
+
+describe("renaming", () => {
+  it("trims the new name", () => {
+    expect(newBroadcastName("  Live 07/01  ", "tez")).toBe("Live 07/01");
+  });
+  it("is nothing to save when empty or unchanged", () => {
+    expect(newBroadcastName("   ", "tez")).toBeNull();
+    expect(newBroadcastName(" tez ", "tez")).toBeNull();
   });
 });

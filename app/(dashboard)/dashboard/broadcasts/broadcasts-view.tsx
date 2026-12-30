@@ -15,6 +15,7 @@ import {
   ArrowLeft,
   AlertCircle,
   Trash2,
+  SquarePen,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,7 @@ import {
   type AudienceTag,
   type BroadcastChannel,
 } from "@/components/broadcasts/broadcast-wizard";
+import { newBroadcastName } from "@/lib/broadcast-draft";
 import type { Database, BroadcastStatus } from "@/lib/types/database";
 import { useT, useFormatter } from "@/lib/i18n/provider";
 import type { Formatter, Translator } from "@/lib/i18n/translator";
@@ -253,6 +255,8 @@ export function BroadcastsView({
               const StatusIcon = status.icon;
               const total = broadcast.total_recipients;
 
+              const editable =
+                canSend && (broadcast.status === "draft" || broadcast.status === "scheduled");
               const deletable =
                 canSend && broadcast.status !== "sending" && broadcast.status !== "paused";
 
@@ -330,6 +334,16 @@ export function BroadcastsView({
                     </div>
                   </div>
                 </button>
+                {editable && (
+                  <button
+                    onClick={() => setSelectedId(broadcast.id)}
+                    aria-label={t("editTitle")}
+                    title={t("editTitle")}
+                    className="group shrink-0 rounded-lg bg-primary/10 p-2 text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                  >
+                    <SquarePen className="h-4 w-4 transition-transform group-hover:-rotate-12 group-hover:scale-110 motion-reduce:transform-none" />
+                  </button>
+                )}
                 {deletable && (
                   <button
                     onClick={() => setDeleteTarget(broadcast)}
@@ -427,6 +441,33 @@ function BroadcastDetail({
   };
 
   const canDelete = canSend && !isRunning;
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+
+  async function saveName() {
+    if (nameDraft === null || busy) return;
+    const name = newBroadcastName(nameDraft, broadcast.name);
+    if (!name) {
+      setNameDraft(null);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    // Only the name: a scheduled broadcast stays scheduled.
+    const { data, error: err } = await createClient()
+      .from("broadcasts")
+      .update({ name })
+      .eq("id", broadcast.id)
+      .in("status", ["draft", "scheduled"])
+      .select()
+      .single();
+    setBusy(false);
+    if (err || !data) {
+      setError(t("saveFailed"));
+      return;
+    }
+    onUpdate(data);
+    setNameDraft(null);
+  }
 
   async function handleDelete() {
     setBusy(true);
@@ -503,7 +544,54 @@ function BroadcastDetail({
           </button>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="truncate text-xl font-bold sm:text-2xl">{broadcast.name}</h1>
+              {nameDraft === null ? (
+                <>
+                  <h1 className="truncate text-xl font-bold sm:text-2xl">{broadcast.name}</h1>
+                  {canSend && isDraft && (
+                    <button
+                      onClick={() => setNameDraft(broadcast.name)}
+                      aria-label={t("rename")}
+                      title={t("rename")}
+                      className="shrink-0 rounded-lg p-1.5 text-primary hover:bg-primary/10"
+                    >
+                      <SquarePen className="h-4 w-4" />
+                    </button>
+                  )}
+                </>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveName();
+                  }}
+                  className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+                >
+                  <input
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setNameDraft(null);
+                    }}
+                    aria-label={t("rename")}
+                    autoFocus
+                    className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-1.5 text-lg font-bold focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !nameDraft.trim()}
+                    className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                  >
+                    {tc("save")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNameDraft(null)}
+                    className="rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-accent"
+                  >
+                    {tc("cancel")}
+                  </button>
+                </form>
+              )}
               <span
                 className={cn(
                   "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",

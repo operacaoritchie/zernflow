@@ -73,3 +73,11 @@ export function sentTagOf(messageContent: unknown): string | null {
   const tag = (messageContent as { tagOnSent?: unknown } | null)?.tagOnSent;
   return typeof tag === "string" && tag.trim() ? tag.trim().slice(0, 60) : null;
 }
+
+// ── Name ─────────────────────────────────────────────────────────────────────
+
+/** The name to save after an edit; null when there is nothing to change. */
+export function newBroadcastName(typed: string, current: string): string | null {
+  const name = typed.trim();
+  return name && name !== current ? name : null;
+}

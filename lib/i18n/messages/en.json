@@ -209,6 +209,8 @@
       "failed": "Failed",
       "skipped": "Skipped"
     },
+    "editTitle": "Edit broadcast",
+    "rename": "Rename broadcast",
     "deleteTitle": "Delete broadcast",
     "deleteMessage": "\"{name}\" and its recipient history will be permanently deleted. This cannot be undone.",
     "wizard": {

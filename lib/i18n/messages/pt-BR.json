@@ -209,6 +209,8 @@
       "failed": "Falhou",
       "skipped": "Pulada"
     },
+    "editTitle": "Editar transmissão",
+    "rename": "Renomear transmissão",
     "deleteTitle": "Excluir transmissão",
     "deleteMessage": "\"{name}\" e o histórico de destinatários serão excluídos permanentemente. Isso não pode ser desfeito.",
     "wizard": {
