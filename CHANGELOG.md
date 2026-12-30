@@ -10,6 +10,10 @@ O que mudou para quem usa e mantém o ZernFlow. O mais novo vem primeiro.
 - **Prévia do template:** mostra os botões e avisa quando há imagem, vídeo ou documento no topo, que o envio pela tela ainda não anexa.
 - **Guia de instalação em outra conta:** `docs/instalar-do-zero.md`, `AGENTS.md` e `supabase/setup/`.
 
+### Melhorado
+
+- **Velocidade:** o servidor passou da Virgínia para o Oregon (`pdx1`), ao lado do banco.
+
 ## 28/12/2026
 
 ### Corrigido

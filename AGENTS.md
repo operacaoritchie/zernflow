@@ -19,4 +19,5 @@ Siga [`docs/instalar-do-zero.md`](docs/instalar-do-zero.md) na ordem, com a conf
 - `SUPABASE_SERVICE_ROLE_KEY` ignora as regras de acesso. Use só no servidor (`createServiceClient`) e filtre sempre por `workspace_id`.
 - Texto de tela vai em `lib/i18n/messages/` nos três idiomas (`pt-BR`, `en`, `es`). Um teste falha se faltar chave.
 - Mudança de banco é um arquivo novo numerado em `supabase/migrations/`, repetido no fim de `ALL_MIGRATIONS.sql`. Se mudar o número de tabelas, atualize `supabase/setup/conferir.sql`.
+- Servidor (`regions` em `vercel.json`) e banco ficam lado a lado. Se um mudar de região, o outro muda junto.
 - Consultas independentes rodam juntas (`Promise.all`): cada ida ao banco tem custo de rede.

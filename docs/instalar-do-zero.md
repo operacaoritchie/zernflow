@@ -59,7 +59,7 @@ npx tsc --noEmit && npm test
 
    As variáveis `ZERNCRM_*` ligavam o bloco "Lead to Zerncrm". O Zerncrm atual não tem mais a rota que recebia esses leads: deixe sem preencher.
 
-3. **Antes do primeiro deploy, escolha a região das funções** (*Settings → Functions*). O padrão é `iad1`, nos Estados Unidos.
+3. **Antes do primeiro deploy, confira a região em `vercel.json`.** Ela vem como `pdx1` (Oregon), ao lado do banco da instalação original. Se o seu banco ficar em São Paulo, troque por `gru1`.
 - **Região:** o servidor precisa ficar **ao lado do banco**. Cada tela faz várias idas ao banco, e a distância é cobrada em cada uma. Recomendado no Brasil: Supabase em `sa-east-1` e Vercel em `gru1`.
 - **Proteção:** em *Deployment Protection*, use *Standard Protection*. A opção *All Deployments* bloqueia o domínio de produção, e o webhook e as tarefas agendadas passam a receber 401.
 - **Trocou variável?** Faça um deploy novo a partir do Git. As que começam com `NEXT_PUBLIC_` são gravadas no build.
