@@ -38,6 +38,8 @@ interface Template {
   body: string;
   header: string | null;
   paramCount: number;
+  buttons?: string[];
+  media?: "image" | "video" | "document" | null;
 }
 interface ChosenTemplate {
   templateName: string;
@@ -603,7 +605,16 @@ export function BroadcastWizard({ broadcast, workspaceId, channels, tags, fields
                 {rendered.body}
               </div>
             ) : <p className="text-sm text-muted-foreground">{w("previewEmpty")}</p>}
+            {isWhatsApp && rendered && live?.buttons?.map((label, i) => (
+              <div key={i} className="mt-1 rounded-lg bg-card px-3 py-2 text-center text-sm font-medium text-primary">{label}</div>
+            ))}
           </div>
+          {isWhatsApp && live?.media && (
+            <p className="mt-2 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+              {w(`media.${live.media}`)}
+            </p>
+          )}
           {!audienceSet ? null : (
             <dl className="mt-4 divide-y divide-border text-sm">
               <div className="flex justify-between gap-4 py-2"><dt className="text-muted-foreground">{w("step.audience")}</dt><dd className="text-right font-medium">{mode === "tags" ? include.join(", ") : w(`mode.${mode}`)}</dd></div>

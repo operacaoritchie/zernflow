@@ -40,6 +40,10 @@ export interface WhatsAppTemplate {
   /** Text header, if the template has one */
   header: string | null;
   footer: string | null;
+  /** Labels of the buttons under the message */
+  buttons: string[];
+  /** File on top of the message, which the text preview cannot show */
+  media: "image" | "video" | "document" | null;
   /** Total placeholders, in send order: header first, then body */
   paramCount: number;
 }
@@ -94,7 +98,18 @@ type RawComponent = {
   type?: string;
   format?: string;
   text?: string;
+  buttons?: Array<{ text?: string }>;
 };
+
+export function templateExtras(raw: unknown): Pick<WhatsAppTemplate, "buttons" | "media"> {
+  const components = (Array.isArray(raw) ? raw : []) as RawComponent[];
+  const find = (type: string) => components.find((c) => (c.type ?? "").toLowerCase() === type);
+  const format = find("header")?.format?.toLowerCase();
+  return {
+    media: format === "image" || format === "video" || format === "document" ? format : null,
+    buttons: (find("buttons")?.buttons ?? []).map((b) => b.text ?? "").filter(Boolean),
+  };
+}
 
 function parseTemplate(raw: Record<string, unknown>): WhatsAppTemplate {
   const components = (Array.isArray(raw.components) ? raw.components : []) as RawComponent[];
@@ -119,6 +134,7 @@ function parseTemplate(raw: Record<string, unknown>): WhatsAppTemplate {
     body,
     header: headerText,
     footer: find("footer")?.text ?? null,
+    ...templateExtras(components),
     paramCount: countPlaceholders(headerText) + countPlaceholders(body),
   };
 }

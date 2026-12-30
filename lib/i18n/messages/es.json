@@ -246,6 +246,11 @@
       "templatesFailed": "No se pudieron cargar las plantillas. Intenta actualizar la lista.",
       "noTemplates": "Ninguna plantilla aprobada en este número.",
       "templateHint": "Solo aparecen las que Meta ya aprobó.",
+      "media": {
+        "image": "Esta plantilla tiene una imagen arriba, que no se muestra aquí. El envío desde esta pantalla aún no adjunta el archivo y puede fallar.",
+        "video": "Esta plantilla tiene un video arriba, que no se muestra aquí. El envío desde esta pantalla aún no adjunta el archivo y puede fallar.",
+        "document": "Esta plantilla tiene un documento arriba, que no se muestra aquí. El envío desde esta pantalla aún no adjunta el archivo y puede fallar."
+      },
       "manageTemplates": "Ver plantillas",
       "variables": "Qué va en cada variable",
       "variableSource": "Campo de la variable {n}",

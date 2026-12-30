@@ -246,6 +246,11 @@
       "templatesFailed": "Não consegui carregar os templates. Tente atualizar a lista.",
       "noTemplates": "Nenhum template aprovado neste número.",
       "templateHint": "Só aparecem os que a Meta já aprovou.",
+      "media": {
+        "image": "Este template tem uma imagem no topo, que não aparece aqui. O envio por esta tela ainda não anexa o arquivo e pode falhar.",
+        "video": "Este template tem um vídeo no topo, que não aparece aqui. O envio por esta tela ainda não anexa o arquivo e pode falhar.",
+        "document": "Este template tem um documento no topo, que não aparece aqui. O envio por esta tela ainda não anexa o arquivo e pode falhar."
+      },
       "manageTemplates": "Ver templates",
       "variables": "O que entra em cada variável",
       "variableSource": "Campo da variável {n}",

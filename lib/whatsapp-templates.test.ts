@@ -3,6 +3,7 @@ import {
   countPlaceholders,
   normalizeTemplateName,
   normalizeWhatsAppPhone,
+  templateExtras,
 } from "./whatsapp-templates";
 
 describe("normalizeWhatsAppPhone", () => {
@@ -40,5 +41,20 @@ describe("normalizeTemplateName", () => {
     expect(normalizeTemplateName("Convite Vaga Curso")).toBe("convite_vaga_curso");
     expect(normalizeTemplateName("Promoção de Férias!")).toBe("promocao_de_ferias");
     expect(normalizeTemplateName("2024 lançamento")).toBe("lancamento");
+  });
+});
+
+describe("templateExtras", () => {
+  it("reads the button labels and the media on top", () => {
+    expect(
+      templateExtras([
+        { type: "HEADER", format: "IMAGE" },
+        { type: "BODY", text: "Olá" },
+        { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Ver detalhes" }] },
+      ])
+    ).toEqual({ media: "image", buttons: ["Ver detalhes"] });
+  });
+  it("is empty for a text template without buttons", () => {
+    expect(templateExtras([{ type: "header", format: "TEXT", text: "Oi" }, { type: "body", text: "Olá" }])).toEqual({ media: null, buttons: [] });
   });
 });

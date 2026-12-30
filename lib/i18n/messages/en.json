@@ -246,6 +246,11 @@
       "templatesFailed": "Could not load the templates. Try refreshing the list.",
       "noTemplates": "No approved template on this number.",
       "templateHint": "Only templates Meta has approved are listed.",
+      "media": {
+        "image": "This template has an image on top, not shown here. Sending from this screen does not attach the file yet and may fail.",
+        "video": "This template has a video on top, not shown here. Sending from this screen does not attach the file yet and may fail.",
+        "document": "This template has a document on top, not shown here. Sending from this screen does not attach the file yet and may fail."
+      },
       "manageTemplates": "See templates",
       "variables": "What goes in each variable",
       "variableSource": "Field of variable {n}",
